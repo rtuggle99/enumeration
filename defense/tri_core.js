@@ -123,6 +123,119 @@ const TRI = (() => {
     return { s, m, k, r, N, extra: n - N, pillows: 4 * r, tubes: 4 * r * r, genus: 4 * r * s + 4 * r * r - 4 * r + 1,
              log10q, log10Bound: 8 * r * log10q, log10Fact: log10Fact(n) };
   }
-  return { planarShape, belowRelation, fixedOrder, countedOrder, isBottomUp, counts, largestS, sizeN, log10Fact, interval };
+  // ---- placing the pillows (thesis "Placing the pillows" / "Choosing ports") ----
+  // A_i = (i*sp, 0, 0), B_j = (0, Y0, j*sp), i, j in {-r..-1, 1..r}; M_A(x,y,z) = (x,y,z), M_B(x,y,z) = (z,-y,-x).
+  // Local z = +delta*h on the right sheet (side +1), -delta*h on the left (side -1).
+  // ports[key][side] lists that sheet's r ports in bottom-up order; they are matched to neighbours in
+  // increasing exit slope Y0/|j|, i.e. the lowest port goes to the farthest neighbour (|j| = r).
+  // The right sheet faces the positive-indexed neighbours, the left sheet the negative-indexed ones.
+  // A tube is the boundary of conv(F u F') with the two port interiors removed.
+  const idx = (r) => [...Array(2 * r).keys()].map(k => (k < r ? k - r : k - r + 1));
+  function layout(S, ports, o) {
+    const { Y0, lam, delta, sp } = o;
+    const AI = o.A || idx(o.r), BJ = o.B || idx(o.r);
+    // the neighbours one sheet faces, in increasing exit slope (farthest first)
+    const facingList = (others, side) => others.filter(k => Math.sign(k) === side).sort((a, b) => Math.abs(b) - Math.abs(a));
+    const xs = S.V.map(v => v.x), ys = S.V.map(v => v.y);
+    const mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const loc = (v, side) => [v.x - mx, v.y - my, side * delta * (v.kind === "interior" ? 1 : 0)];
+    const place = (line, i, [x, y, z]) => line === "A" ? [i * sp + lam * x, lam * y, lam * z]
+                                                      : [lam * z, Y0 - lam * y, i * sp - lam * x];
+    const P = (line, i, side, vi) => place(line, i, loc(S.V[vi], side));
+    const faces = [], tubes = [], errors = [];
+    const pillows = [];
+    for (const i of AI) pillows.push({ line: "A", i, key: "A" + i });
+    for (const j of BJ) pillows.push({ line: "B", i: j, key: "B" + j });
+    for (const pl of pillows) for (const side of [1, -1]) {
+      const used = new Set(ports[pl.key][side]);
+      S.tris.forEach((t, ti) => {
+        if (used.has(ti)) return;
+        faces.push({ kind: "sheet", pillow: pl.key, side, group: t.group, tri: ti, ids: t.v.map(v => `${pl.key}:${side}:${v}`),
+                     q: t.v.map(v => P(pl.line, pl.i, side, v)) });
+      });
+    }
+    // a boundary vertex is shared by the two sheets: give it one id
+    for (const f of faces) f.ids = f.ids.map(id => { const [k, , v] = id.split(":"); return S.V[+v].kind === "interior" ? id : `${k}:0:${v}`; });
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    for (const i of AI) for (const j of BJ) {
+      const sa = Math.sign(j), sb = Math.sign(i);
+      const fa = ports["A" + i][sa][facingList(BJ, sa).indexOf(j)], fb = ports["B" + j][sb][facingList(AI, sb).indexOf(i)];
+      const vid = (key, side, v) => S.V[v].kind === "interior" ? `${key}:${side}:${v}` : `${key}:0:${v}`;
+      const pts = [...S.tris[fa].v.map(v => ({ p: P("A", i, sa, v), id: vid("A" + i, sa, v), port: 0 })),
+                   ...S.tris[fb].v.map(v => ({ p: P("B", j, sb, v), id: vid("B" + j, sb, v), port: 1 }))];
+      // convex hull of six points, by brute force over triples
+      const hull = [];
+      const scale = Math.max(...pts.flatMap(a => pts.map(b => Math.hypot(...sub(a.p, b.p)))));
+      for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) for (let c = b + 1; c < 6; c++) {
+        const n = cross(sub(pts[b].p, pts[a].p), sub(pts[c].p, pts[a].p)), nl = Math.hypot(...n);
+        if (nl < 1e-14) continue;
+        let pos = 0, neg = 0;
+        for (let d = 0; d < 6; d++) if (d !== a && d !== b && d !== c) {
+          const s = dot(n, sub(pts[d].p, pts[a].p)) / nl;
+          if (s > 1e-9 * scale) pos++; else if (s < -1e-9 * scale) neg++;
+        }
+        if (pos && neg) continue;
+        if (pos + neg < 3) errors.push(`tube A${i}-B${j}: coplanar hull points`);
+        hull.push(pos ? [a, c, b] : [a, b, c]);       // outward orientation
+      }
+      const isPort = (f, k) => f.every(x => pts[x].port === k);
+      if (!hull.some(f => isPort(f, 0)) || !hull.some(f => isPort(f, 1))) errors.push(`tube A${i}-B${j}: a port is not a hull face`);
+      const tf = hull.filter(f => !isPort(f, 0) && !isPort(f, 1)).map(f => ({ kind: "tube", tube: `A${i}-B${j}`, q: f.map(x => pts[x].p), ids: f.map(x => pts[x].id) }));
+      tubes.push({ i, j, fa, fb, sa, sb, faces: tf });
+      faces.push(...tf);
+    }
+    return { faces, tubes, errors, pillows };
+  }
+  // random ports for a small picture: each sheet gets its own counted bottom-up order, and
+  // r of its strip triangles are taken as ports in that order
+  // Ports listed in slope order are admissible for viewing direction (c, 1) if, whenever two of them
+  // overlap across that direction, the one met first along it comes first (gets the smaller slope).
+  function viewingOK(S, list, c) {
+    const xs = S.V.map(v => v.x), ys = S.V.map(v => v.y);
+    const mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const P = (vi) => [S.V[vi].x - mx, S.V[vi].y - my];
+    const xi = (p) => p[0] - c * p[1];
+    for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
+      const A = S.tris[list[a]].v.map(P), B = S.tris[list[b]].v.map(P);
+      const lo = Math.max(Math.min(...A.map(xi)), Math.min(...B.map(xi))), hi = Math.min(Math.max(...A.map(xi)), Math.max(...B.map(xi)));
+      if (hi - lo < 1e-12) continue;
+      const x0 = (lo + hi) / 2;
+      const span = (T) => {                           // the t-interval of the line (x0 + c t, t) inside T
+        const ts = [];
+        for (let e = 0; e < 3; e++) {
+          const p = T[e], q = T[(e + 1) % 3], fp = xi(p) - x0, fq = xi(q) - x0;
+          if (fp * fq <= 0 && fp !== fq) { const u = fp / (fp - fq); ts.push(p[1] + u * (q[1] - p[1])); }
+        }
+        return [Math.min(...ts), Math.max(...ts)];
+      };
+      if (span(A)[0] > span(B)[0]) return false;      // b is below a along the viewing direction
+    }
+    return true;
+  }
+  // c for each pillow's viewing direction: B_j - A_i in A_i's local coordinates is (-i sp, Y0, j sp),
+  // A_i - B_j in B_j's is (j sp, Y0, i sp)
+  const viewC = (key, Y0, sp) => (key[0] === "A" ? -1 : 1) * +key.slice(1) * sp / Y0;
+  function randomPorts(S, above, r, rand, Y0, sp, A, B) {
+    rand = rand || Math.random;
+    A = A || idx(r); B = B || idx(r);
+    const out = {};
+    for (const [line, mine, others] of [["A", A, B], ["B", B, A]]) for (const i of mine) {
+      out[line + i] = {};
+      const c = Y0 ? viewC(line + i, Y0, sp) : 0;
+      for (const side of [1, -1]) {
+        const need = others.filter(k => Math.sign(k) === side).length;
+        for (let tries = 0; ; tries++) {
+          const ord = countedOrder(S, above, rand).filter(t => /^[EO]/.test(S.tris[t].group)), pos = new Set();
+          while (pos.size < need) pos.add(Math.floor(rand() * ord.length));
+          const list = [...pos].sort((x, y) => x - y).map(k => ord[k]);
+          if (viewingOK(S, list, c) || tries > 500) { out[line + i][side] = list; break; }
+        }
+      }
+    }
+    return out;
+  }
+  return { planarShape, belowRelation, fixedOrder, countedOrder, isBottomUp, counts, largestS, sizeN, log10Fact, interval, layout, randomPorts, idx, viewingOK, viewC };
 })();
 if (typeof module !== "undefined") module.exports = TRI;

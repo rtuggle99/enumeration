@@ -61,7 +61,7 @@
 
   <div class="head-row"><h2>Placing and joining the pillows</h2><button class="primary" id="btnTubes">New tubes</button></div>
   <div class="fig"><canvas id="layout" width="1400" height="1000"></canvas></div>
-  <p class="cap">Copies of the pillow sit on two lines, and each pillow on one line has its own tube to each pillow on the other. Changing where the tubes attach gives a different surface. Shown with 3 pillows per line; the real example has 66.</p>
+  <p class="cap">Pillows are placed along two skew lines. Each pillow on one line has a tube for each pillow on the other line. The pillows look flat, but they are just thin, so the tubes can leave without hitting them. Shown with just a few pillows; the real example has 66 per line and 4,356 tubes.</p>
 
   <nav class="home-nav"><a class="home-link" href="index.html">&larr; Back to all sites</a></nav>
 </div>
@@ -70,7 +70,12 @@
 document.addEventListener("mousedown", (e) => { if (e.detail > 1 && !e.target.closest("input")) e.preventDefault(); });
 const $ = (id) => document.getElementById(id);
 const fmt = (x) => x.toLocaleString("en-US");
-const COL = { E: "#e6f0fa", O: "#fcefe2", sur: "#faf5ea", Eon: "#6aa6dc", Oon: "#f0a050", suron: "#eadfc6" };
+// the thesis Ch. 6 palette: blue/orange strip triangles, pale blue below the strip, pale peach above
+const COL = { E: "#a8a8ff", O: "#ffc282", lower: "#ebebfc", upper: "#fff0e0" };
+const RGB = { E: [168, 168, 255], O: [255, 194, 130], lower: [235, 235, 252], upper: [255, 240, 224] };
+const kindOf = (g) => g[0] === "E" ? "E" : g[0] === "O" ? "O" : g;
+// the left sheet is the darker one, as in the thesis figure
+const sheetRGB = (g, side) => RGB[kindOf(g)].map(v => Math.round(v * (side === -1 ? 0.9 : 1)));
 
 let S = null, above = null, order = null, shown = 0, playing = null;
 
@@ -94,10 +99,8 @@ function drawShape() {
   const el = (n, a) => { const e = document.createElementNS(ns, n); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
   const rank = new Map(order.map((t, k) => [t, k]));
   S.tris.forEach((t, i) => {
-    const on = true, last = false;
-    const kind = t.group[0] === "E" ? "E" : t.group[0] === "O" ? "O" : "sur";
-    el("polygon", { points: t.v.map(j => `${S.V[j].x},${-S.V[j].y}`).join(" "), fill: on ? COL[kind + "on"] : COL[kind],
-                    stroke: "#16324f", "stroke-width": (last ? 2.2 : 0.6) * u, "stroke-linejoin": "round" });
+    el("polygon", { points: t.v.map(j => `${S.V[j].x},${-S.V[j].y}`).join(" "), fill: COL[kindOf(t.group)],
+                    stroke: "#595959", "stroke-width": 0.6 * u, "stroke-linejoin": "round" });
   });
   for (const h of S.holes) el("polygon", { points: h.map(j => `${S.V[j].x},${-S.V[j].y}`).join(" "), fill: "#fff", stroke: "#16324f", "stroke-width": 0.6 * u });
   for (const v of S.V) el("circle", { cx: v.x, cy: -v.y, r: (v.kind === "interior" ? 1.5 : 1.1) * u, fill: v.kind === "interior" ? "#16324f" : "#fff", stroke: "#16324f", "stroke-width": 0.5 * u });
@@ -141,15 +144,13 @@ function drawPillow() {
   const faces = [];
   for (const side of [1, -1]) for (const t of S.tris) {
     const q = t.v.map(j => P(S.V[j], side));
-    // shade by the face normal (the right sheet is the darker one, as in the thesis figure)
+    // shade by the face normal (the left sheet is the darker one, as in the thesis figure)
     const a = t.v.map(j => [S.V[j].x, S.V[j].y, side * delta * (S.V[j].kind === "interior" ? 1 : 0)]);
     const n = [(a[1][1] - a[0][1]) * (a[2][2] - a[0][2]) - (a[1][2] - a[0][2]) * (a[2][1] - a[0][1]),
                (a[1][2] - a[0][2]) * (a[2][0] - a[0][0]) - (a[1][0] - a[0][0]) * (a[2][2] - a[0][2]),
                (a[1][0] - a[0][0]) * (a[2][1] - a[0][1]) - (a[1][1] - a[0][1]) * (a[2][0] - a[0][0])];
-    const nr = R(n), L = Math.hypot(...nr), lit = 0.55 + 0.45 * Math.abs(nr[2] / L);
-    const kind = t.group[0] === "E" ? [47, 124, 196] : t.group[0] === "O" ? [220, 116, 24] : [205, 182, 140];   // the surrounding region, beige as in the flat shape
-    const base = side === 1 ? 1 : 1.35;
-    const c = kind.map(v => Math.min(255, Math.round((v * 0.55 + 255 * 0.45) * lit * (side === 1 ? 0.92 : 1) * 1 + (base - 1) * 40)));
+    const nr = R(n), L = Math.hypot(...nr), lit = 0.72 + 0.28 * Math.abs(nr[2] / L);
+    const c = sheetRGB(t.group, side).map(v => Math.min(255, Math.round(v * lit)));   // side -1 is the left sheet (z = -delta h)
     faces.push({ q, rgb: c });
   }
   renderZ(cv, faces);
@@ -157,8 +158,8 @@ function drawPillow() {
 
 // draw triangles with a depth buffer, so the nearest surface wins at every pixel
 // (sorting whole triangles by their middle fails for long thin triangles)
-function renderZ(cv, faces) {
-  const ctx = cv.getContext("2d"), F = fitter(cv, faces.flatMap(f => f.q));
+function renderZ(cv, faces, extra) {
+  const ctx = cv.getContext("2d"), F = fitter(cv, [...faces.flatMap(f => f.q), ...(extra || [])]);
   const W = cv.width, H = cv.height, img = ctx.createImageData(W, H), px = img.data;
   const zb = new Float32Array(W * H).fill(-Infinity);
   const proj = faces.map(f => f.q.map(p => { const [x, y] = F.f(p); return [x, y, p[2]]; }));
@@ -198,57 +199,42 @@ function renderZ(cv, faces) {
     }
   } });
   ctx.putImageData(img, 0, 0);
+  return F;
 }
 
-// ---- 4: pillows on two skew lines, joined by tubes (a small-scale picture) ----
-const PER_LINE = 3, GAP = 4.2, Y0 = 8, PS = 0.26, LIFT = 1.5, NECK = 0.13, TUBE = [120, 196, 186];
-const OFF = [...Array(PER_LINE).keys()].map(i => i - (PER_LINE - 1) / 2);
+// ---- 4: pillows on two skew lines, joined by tubes (thesis "Placing the pillows"; small scale) ----
+// A_i = (i, 0, 0), i = -1, 1; B_j = (0, Y0, j), j = -1, 1, 2 (one more on the pink line, so the A pillows'
+// right sheets carry two tubes each; the thesis uses 2r on each line). B pillows upside down (M_B(x,y,z) = (z,-y,-x)).
+// Y0 = 3, lambda = 0.11 as in the thesis figure. delta = 0.04: thicker pillows fail (at 0.06 a port stops being
+// a face of its tube's hull; at 0.08 tubes cut their own pillow), as the proof needs delta small.
+// Ports: each sheet's own counted order, one strip triangle per neighbour it faces, redrawn until slope-ordered
+// along that pillow's viewing direction; sitetest/layout_test.js found no crossings in 300 draws.
+const LAY = { r: 1, Y0: 3, lam: 0.11, delta: 0.04, sp: 1, A: [-1, 1], B: [-1, 1, 2] };
+const TUBE = [78, 188, 173];
 let layoutView = null, ports = null;
-// each pillow: a random bottom-up order of its facing sheet; its ports are PER_LINE of its strip
-// triangles, kept in that order, and the lower port goes to the tube with the smaller exit slope
-function newTubes() {
-  ports = [];
-  for (let p = 0; p < 2 * PER_LINE; p++) {
-    // ports from the strip triangles (small and compact), in the order's sequence
-    const ord = TRI.countedOrder(S, above).filter(t => /^[EO]/.test(S.tris[t].group)), pos = new Set();
-    while (pos.size < PER_LINE) pos.add(Math.floor(Math.random() * ord.length));
-    ports.push([...pos].sort((x, y) => x - y).map(k => ord[k]));
-  }
-  drawLayout();
-}
+function newTubes() { ports = TRI.randomPorts(S, above, LAY.r, null, LAY.Y0, LAY.sp, LAY.A, LAY.B); drawLayout(); }
 $("btnTubes").onclick = newTubes;
 function shadeOf(rgb, q) {                  // light by the (rotated) face normal
   const u = [0, 1, 2].map(c => q[1][c] - q[0][c]), w = [0, 1, 2].map(c => q[2][c] - q[0][c]);
   const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-  const lit = 0.6 + 0.4 * Math.abs(n[2]) / (Math.hypot(...n) || 1);
+  const lit = 0.72 + 0.28 * Math.abs(n[2]) / (Math.hypot(...n) || 1);
   return rgb.map(v => Math.min(255, Math.round(v * lit)));
 }
 function drawLayout() {
   const cv = $("layout");
-  if (!layoutView) layoutView = viewer(cv, drawLayout, 0.65, 0.3);
+  if (!layoutView) layoutView = viewer(cv, drawLayout, 0.55, 0.32);
   const R = rotator(layoutView);
-  const xs = S.V.map(v => v.x), ys = S.V.map(v => v.y);
-  const mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const lift = (v, side) => side * PS * LIFT * (v.kind === "interior" ? 1 : 0);
-  // line A along x at height 0, top sheet facing up; line B along z at height Y0, bottom sheet facing down.
-  // The planar shape's "up" runs along the direction the tubes fan out in (z for A, x for B).
-  const place = [
-    ...OFF.map(o => (v, side) => [o * GAP + PS * (v.x - mx), lift(v, side), PS * (v.y - my)]),
-    ...OFF.map(o => (v, side) => [PS * (v.y - my), Y0 + lift(v, side), o * GAP + PS * (v.x - mx)]),
-  ];
-  const facing = (p) => (p < PER_LINE ? 1 : -1);
-  const faces = [];
-  const COLS = { E: [128, 175, 222], O: [237, 167, 105], sur: [226, 210, 178] };
-  for (let p = 0; p < 2 * PER_LINE; p++) for (const side of [1, -1]) S.tris.forEach((t, ti) => {
-    if (side === facing(p) && ports[p].includes(ti)) return;          // a port: the tube's opening
-    const q = t.v.map(j => R(place[p](S.V[j], side)));
-    const base = COLS[t.group[0] === "E" ? "E" : t.group[0] === "O" ? "O" : "sur"].map(v => side === facing(p) ? v : Math.round(v * 0.88));
-    faces.push({ q, rgb: shadeOf(base, q) });
+  const L = TRI.layout(S, ports, LAY);
+  const faces = L.faces.map(f => {
+    const q = f.q.map(R);
+    if (f.kind === "tube") return { q, rgb: shadeOf(TUBE, q), edges: [false, false, false] };
+    const base = sheetRGB(f.group, f.side);
+    return { q, rgb: shadeOf(base, q) };
   });
-  // the two skew lines (thin rods), drawn past the end pillows
-  const ext = ((PER_LINE - 1) / 2 + 0.9) * GAP, rod = 0.05;
+  // the two placement lines (thin rods), drawn past the end pillows
+  const rod = 0.018, ext = (L) => [Math.min(...L) - 0.8, Math.max(...L) + 0.8];
   const rodFaces = (p0, p1, rgb) => {
-    const d = p1.map((x, c) => x - p0[c]), L = Math.hypot(...d), u = d.map(x => x / L);
+    const d = p1.map((x, c) => x - p0[c]), Ln = Math.hypot(...d), u = d.map(x => x / Ln);
     const a = Math.abs(u[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
     let e1 = [u[1] * a[2] - u[2] * a[1], u[2] * a[0] - u[0] * a[2], u[0] * a[1] - u[1] * a[0]];
     const n1 = Math.hypot(...e1); e1 = e1.map(x => x / n1);
@@ -260,42 +246,8 @@ function drawLayout() {
       faces.push({ q: q1, rgb, edges: [false, false, false] }, { q: q2, rgb, edges: [false, false, false] });
     }
   };
-  rodFaces([-ext, 0, 0], [ext, 0, 0], [46, 139, 62]);          // line A (green)
-  rodFaces([0, Y0, -ext], [0, Y0, ext], [176, 48, 138]);       // line B (magenta)
-  // tubes: pillow A_i's ports go, lowest first, to B_0, B_1, ... (increasing z); B_j's to A_0, A_1, ... (increasing x)
-  for (let i = 0; i < PER_LINE; i++) for (let j = 0; j < PER_LINE; j++) {
-    const ta = ports[i][j], tb = ports[PER_LINE + j][i];
-    const A = S.tris[ta].v.map(k => place[i](S.V[k], 1)), B0 = S.tris[tb].v.map(k => place[PER_LINE + j](S.V[k], -1));
-    // match the two triangles' corners with the least twist
-    const ca = [0, 1, 2].map(c => (A[0][c] + A[1][c] + A[2][c]) / 3), cb = [0, 1, 2].map(c => (B0[0][c] + B0[1][c] + B0[2][c]) / 3);
-    let best = null, bestD = Infinity;
-    for (const perm of [[0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 2, 1], [2, 1, 0], [1, 0, 2]]) {
-      let d = 0;
-      for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) d += ((A[k][c] - ca[c]) - (B0[perm[k]][c] - cb[c])) ** 2;
-      if (d < bestD) { bestD = d; best = perm; }
-    }
-    const B = best.map(k => B0[k]);
-    // the tube: a band of triangles from one port's boundary to the other's, narrowing to the
-    // same thin triangle for every tube just after it leaves each port
-    const d = [0, 1, 2].map(c => cb[c] - ca[c]), L = Math.hypot(...d), u = d.map(x => x / L);
-    const neck = (P, c0, sgn) => {
-      const rho = Math.max(...P.map(p => Math.hypot(p[0] - c0[0], p[1] - c0[1], p[2] - c0[2])));
-      const out = Math.max(0.3, 1.2 * rho);
-      return P.map(p => {
-        const v = [0, 1, 2].map(c => p[c] - c0[c]), dot = v[0] * u[0] + v[1] * u[1] + v[2] * u[2];
-        const w = v.map((x, c) => x - dot * u[c]), n = Math.hypot(...w) || 1;
-        return [0, 1, 2].map(c => c0[c] + sgn * u[c] * out + NECK * w[c] / n);
-      });
-    };
-    const rings = [A, neck(A, ca, 1), neck(B, cb, -1), B];
-    for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) {
-      const P = rings[r], Q = rings[r + 1];
-      const a0 = R(P[k]), a1 = R(P[(k + 1) % 3]), b0 = R(Q[k]), b1 = R(Q[(k + 1) % 3]);
-      const q1 = [a0, a1, b1], q2 = [a0, b1, b0];
-      faces.push({ q: q1, rgb: shadeOf(TUBE, q1), edges: [r === 0, false, false] });          // outline the ports only
-      faces.push({ q: q2, rgb: shadeOf(TUBE, q2), edges: [false, r === 2, false] });
-    }
-  }
+  rodFaces([ext(LAY.A)[0], 0, 0], [ext(LAY.A)[1], 0, 0], [0, 102, 0]);                       // line A (green)
+  rodFaces([0, LAY.Y0, ext(LAY.B)[0]], [0, LAY.Y0, ext(LAY.B)[1]], [198, 74, 134]);          // line B (magenta)
   renderZ(cv, faces);
 }
 
