@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cube Paths</title>
+<meta name="claude:search" content="Cube Paths: roll a die across a 12 by 12 board onto the goal square so it lands with the goal number on top. The die rolls with an animation, and the fewest-rolls route from the algorithm is shown and stays the same while you follow it.">
+<script src="dice_core.js"></script>
+<style>
+  :root{
+    --paper:#eaf4fb; --ink:#16324f; --rule:#a9cbe4; --info:#2f6690; --info-soft:#d7ebf7;
+    --good:#1f5c38; --good-soft:#dcf0e2; --danger:#a8384a; --danger-soft:#f6dde1; --ink-soft:#3d5a75;
+    --serif: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  }
+  *{box-sizing:border-box;}
+  button, svg{ user-select:none; -webkit-user-select:none; }
+  body{ margin:0; background:var(--paper); color:var(--ink); font-family:var(--serif); line-height:1.5; padding:32px 18px 80px; }
+  .page{ max-width:720px; margin:0 auto; }
+  h1{ font-size:1.55rem; font-weight:700; letter-spacing:0.01em; margin:0 0 4px; border-bottom:3px solid var(--ink); padding-bottom:10px; }
+  .subtitle{ font-size:0.92rem; color:var(--ink-soft); font-style:italic; margin:0 0 22px; }
+  button{ font-family:var(--serif); font-size:0.98rem; background:#f5fafd; border:1.5px solid var(--ink); border-radius:3px; padding:9px 16px; cursor:pointer; color:var(--ink); }
+  button:disabled{ opacity:0.4; cursor:default; }
+  @media (hover: hover){ button:hover:not(:disabled){ background:var(--info-soft); border-color:var(--info); } }
+
+  .board{ background:#fff; border:1.5px solid var(--ink); border-radius:4px; padding:6px; margin-bottom:10px; }
+  #canvas{ display:block; width:100%; height:auto; touch-action:none; }
+  .newrow{ display:flex; justify-content:flex-end; gap:8px; margin-bottom:12px; }
+  button.primary{ background:var(--ink); border-color:var(--ink); color:#fff; }
+  @media (hover: hover){ button.primary:hover{ background:var(--info) !important; border-color:var(--info) !important; color:#fff; } }
+  /* the arrows sit in the empty bottom-right corner of the board's box */
+  .board{ position:relative; }
+  .pad{ position:absolute; right:10px; bottom:10px; display:grid; grid-template-columns:repeat(3, var(--key)); grid-template-rows:repeat(3, var(--key)); gap:4px; --key:40px; }
+  /* on a phone the corner is too small for keys you can tap: put them under the board instead */
+  @media (max-width:560px){ .pad{ --key:34px; gap:3px; right:8px; bottom:8px; } }
+  .pad button{ padding:0; font-size:1.15rem; line-height:1; background:rgba(245,250,253,0.92); }
+  @media (max-width:560px){ .pad button{ background:rgba(245,250,253,0.6); } }
+  .spacer{ flex:1 1 auto; }
+  .switch{ display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:0.9rem; }
+  .switch input{ position:absolute; opacity:0; width:1px; height:1px; }
+  .track{ position:relative; width:42px; height:24px; border-radius:999px; background:var(--rule); transition:background 0.15s; flex:none; }
+  .track::before{ content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(22,50,79,0.35); transition:transform 0.15s; }
+  .switch input:checked + .track{ background:var(--info); }
+  .switch input:checked + .track::before{ transform:translateX(18px); }
+  .feedback{ font-size:0.94rem; border-radius:4px; padding:12px 14px; margin-bottom:14px; display:none; }
+  .feedback.show{ display:block; }
+  .feedback.correct{ background:var(--good-soft); border-left:3px solid var(--good); }
+  .feedback.incorrect{ background:var(--danger-soft); border-left:3px solid var(--danger); }
+  .feedback .verdict{ font-weight:700; }
+
+  .home-nav{ margin-top:28px; padding-top:16px; border-top:1.5px solid var(--rule); }
+  a.home-link{ display:inline-block; font-family:var(--serif); font-size:0.98rem; background:#f5fafd; border:1.5px solid var(--ink); border-radius:3px; padding:9px 18px; color:var(--ink); text-decoration:none; }
+  @media (hover: hover){ a.home-link:hover{ background:var(--info-soft); border-color:var(--info); } }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Cube Paths</h1>
+  <p class="subtitle">Roll the die onto the green square so it lands with that number on top.</p>
+
+  <div class="newrow"><button id="btnPeek">Peek at solution</button><button class="primary" id="btnNew">New puzzle</button></div>
+  <div class="board"><svg id="canvas"></svg>
+    <div class="pad" aria-label="Roll the die">
+      <span></span><button data-m="N" aria-label="Roll north">&#8593;</button><span></span>
+      <button data-m="W" aria-label="Roll west">&#8592;</button><span></span><button data-m="E" aria-label="Roll east">&#8594;</button>
+      <span></span><button data-m="S" aria-label="Roll south">&#8595;</button><span></span>
+    </div>
+  </div>
+  <div class="feedback" id="feedback"></div>
+
+  <nav class="home-nav"><a class="home-link" href="index.html">&larr; Back to all sites</a></nav>
+</div>
+
+<script>
+document.addEventListener("mousedown", (e) => { if (e.detail > 1) e.preventDefault(); });
+const $ = (id) => document.getElementById(id);
+const M = 12, N = 12;                          // the board: 12 rows by 12 columns (thesis coordinates are 1-based)
+
+// ---- state ----
+let goal = null;                               // { x, y, label }
+let start = null;                              // { x, y, d }: where this attempt began
+let pos = null;                                // { x, y, d }: the die now
+let rolls = [], finished = false, anim = null;
+
+// ---- drawing: the board at an angle (east down-right, north up-right, up is up) ----
+const ns = "http://www.w3.org/2000/svg";
+function el(name, attrs, parent) { const e = document.createElementNS(ns, name); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+// the view of the title slide's board (tikz-3dplot at 55, 135, then turned 30 degrees):
+// east runs to the right, north up and to the right, and "up" leans a little left
+const SC = 40;
+const VE = [0.8152 * SC, 0.0031 * SC], VN = [0.4094 * SC, -0.7053 * SC], VU = [-0.4096 * SC, -0.7094 * SC];
+const FRAME = 0.6, SLAB = 0.45;
+// board point (gx east, gy north, gz up), with the playing area from (0,0) to (N,M); screen y points down
+const proj = (gx, gy, gz) => [gx * VE[0] + gy * VN[0] + gz * VU[0], gx * VE[1] + gy * VN[1] + gz * VU[1]];
+// the direction toward the viewer, in board coordinates: a face shows when its outward normal points this way
+const CAM = (() => { const r1 = [VE[0], VN[0], VU[0]], r2 = [VE[1], VN[1], VU[1]];
+  let c = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]];
+  if (c[2] < 0) c = c.map(v => -v); return c; })();
+const faces = (nrm) => nrm[0] * CAM[0] + nrm[1] * CAM[1] + nrm[2] * CAM[2] > 1e-9;
+const COL = { light: "#ecd9c6", dark: "#ac7339", frameTop: "#734d26", frameSideE: "#4d3319", frameSideS: "#5c3d1f",
+              goal: "#008000", goalLine: "#003300", band: "#add4f0", line: "#214864",
+              dieTop: "#ffffff", dieE: "#d9d9d9", dieS: "#ebebeb", pip: "#111" };
+const poly = (pts, attrs, parent) => el("polygon", Object.assign({ points: pts.map(p => p.join(",")).join(" ") }, attrs), parent);
+const quad = (x0, y0, x1, y1, z) => [proj(x0, y0, z), proj(x1, y0, z), proj(x1, y1, z), proj(x0, y1, z)];
+
+// pip spots of a face value in face coordinates (u, v in [-1, 1])
+const SPOTS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]],
+                5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
+// pips on a face given by its center and two half-axis vectors in board space
+function pipsOn(g, value, c, du, dv, r, color) {
+  for (const [u, v] of SPOTS[value]) {
+    const q = [c[0] + 0.5 * (u * du[0] + v * dv[0]), c[1] + 0.5 * (u * du[1] + v * dv[1]), c[2] + 0.5 * (u * du[2] + v * dv[2])];
+    const ring = [];
+    for (let k = 0; k < 12; k++) {
+      const t = 2 * Math.PI * k / 12, cu = Math.cos(t) * r, cv = Math.sin(t) * r;
+      ring.push(proj(q[0] + cu * du[0] / Math.hypot(...du) * 1 + cv * dv[0] / Math.hypot(...dv),
+                     q[1] + cu * du[1] / Math.hypot(...du) + cv * dv[1] / Math.hypot(...dv),
+                     q[2] + cu * du[2] / Math.hypot(...du) + cv * dv[2] / Math.hypot(...dv)));
+    }
+    poly(ring, { fill: color }, g);
+  }
+}
+
+let orient = null;                                         // the die's orientation (see drawDie)
+// the picture's view box: just the board. On a phone the arrow keys float over the board's
+// lower-right corner (half see-through), since the empty corner beside it is too small for them.
+function fitViewBox(svg, corners) {
+  const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]), m = 6;
+  return `${Math.min(...xs) - m} ${Math.min(...ys) - m} ${Math.max(...xs) - Math.min(...xs) + 2 * m} ${Math.max(...ys) - Math.min(...ys) + 2 * m}`;
+}
+function draw(rollState) {                                // rollState: { from, m, th, O } while rolling
+  const svg = $("canvas"); svg.innerHTML = "";
+  const corners = [];
+  for (const gx of [-FRAME, N + FRAME]) for (const gy of [-FRAME, M + FRAME]) for (const gz of [-SLAB, 0, 1]) corners.push(proj(gx, gy, gz));
+  svg.setAttribute("viewBox", fitViewBox(svg, corners));
+  // the wooden slab: the sides that face the viewer, then its top
+  const x0 = -FRAME, x1 = N + FRAME, y0 = -FRAME, y1 = M + FRAME;
+  const sides = [[[0, -1, 0], [[x0, y0], [x1, y0]], COL.frameSideS], [[1, 0, 0], [[x1, y0], [x1, y1]], COL.frameSideE],
+                 [[0, 1, 0], [[x1, y1], [x0, y1]], COL.frameSideS], [[-1, 0, 0], [[x0, y1], [x0, y0]], COL.frameSideE]];
+  for (const [nrm, [[ax, ay], [bx, by]], fill] of sides) if (faces(nrm))
+    poly([proj(ax, ay, 0), proj(bx, by, 0), proj(bx, by, -SLAB), proj(ax, ay, -SLAB)], { fill, stroke: "#000", "stroke-width": 1.2 }, svg);
+  poly(quad(-FRAME, -FRAME, N + FRAME, M + FRAME, 0), { fill: COL.frameTop, stroke: "#000", "stroke-width": 1.2 }, svg);
+  // squares; square (x, y) in thesis coordinates covers [x-1, x] by [y-1, y]
+  for (let x = 1; x <= N; x++) for (let y = 1; y <= M; y++)
+    poly(quad(x - 1, y - 1, x, y, 0), { fill: (x + y) % 2 ? COL.light : COL.dark }, svg);
+  // the route: flat ribbons on the board (a light band with a dark line), under the goal square
+  if (peek && !finished && !rollState) {                  // the route, only while peeking (never during a roll)
+    const g = currentRoute();
+    if (g) {
+      const cells = [[pos.x - 0.5, pos.y - 0.5]];
+      for (const m of g) { const [px, py] = cells[cells.length - 1]; cells.push([px + STEP[m][0], py + STEP[m][1]]); }
+      ribbon(svg, cells, 0.26, COL.band); ribbon(svg, cells, 0.065, COL.line);
+    }
+  }
+  // the goal
+  poly(quad(goal.x - 1, goal.y - 1, goal.x, goal.y, 0), { fill: COL.goal }, svg);
+  poly(quad(goal.x - 1, goal.y - 1, goal.x, goal.y, 0), { fill: "none", stroke: COL.goalLine, "stroke-width": 1.4 }, svg);   // the dark outline on the green square's edge
+  poly(quad(0, 0, N, M, 0), { fill: "none", stroke: "#000", "stroke-width": 1.6 }, svg);
+  pipsOn(svg, goal.label, [goal.x - 0.5, goal.y - 0.5, 0.002], [DIE_S * 0.62, 0, 0], [0, DIE_S * 0.62, 0], 0.07, "#fff");   // same size and spacing as the die's pips
+  if (rollState) drawDie(svg, rollState.from[0], rollState.from[1], rollState.O, STEP[rollState.m], rollState.th);
+  else drawDie(svg, pos.x - 0.5, pos.y - 0.5, orient);
+}
+// a flat band of half-width w through the points (board plane), with round joins and ends
+function ribbon(svg, pts, w, color) {
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], L = Math.hypot(x1 - x0, y1 - y0), nx = -(y1 - y0) / L * w, ny = (x1 - x0) / L * w;
+    poly([proj(x0 + nx, y0 + ny, 0.004), proj(x1 + nx, y1 + ny, 0.004), proj(x1 - nx, y1 - ny, 0.004), proj(x0 - nx, y0 - ny, 0.004)], { fill: color }, svg);
+  }
+  for (const [x, y] of pts) {
+    const ring = []; for (let k = 0; k < 16; k++) { const t = 2 * Math.PI * k / 16; ring.push(proj(x + w * Math.cos(t), y + w * Math.sin(t), 0.004)); }
+    poly(ring, { fill: color }, svg);
+  }
+}
+// the die: a cube of side s on square center (cx, cy) with orientation O (a rotation taking the die's own
+// axes to the board's), optionally partway through a roll: turned by angle th about its bottom edge on the
+// side it rolls toward (dir), and slid the rest of the way. Tracking O (not just which number is where)
+// keeps every face's pips turned the way a real die's are, so nothing jumps when a roll ends.
+const DIE_S = 0.8;
+// the die's own faces, in the standard orientation: top 1, north 4, east 5 (so bottom 6, south 3, west 2)
+const LOCAL = [[[0, 0, 1], 1, [1, 0, 0], [0, 1, 0]], [[0, 0, -1], 6, [1, 0, 0], [0, 1, 0]],
+               [[0, 1, 0], 4, [1, 0, 0], [0, 0, 1]], [[0, -1, 0], 3, [1, 0, 0], [0, 0, 1]],
+               [[1, 0, 0], 5, [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], 2, [0, 1, 0], [0, 0, 1]]];
+const ROT = { E: ([x, y, z]) => [z, y, -x], W: ([x, y, z]) => [-z, y, x], N: ([x, y, z]) => [x, z, -y], S: ([x, y, z]) => [x, -z, y] };
+const apply = (O, v) => [0, 1, 2].map(r => O[r][0] * v[0] + O[r][1] * v[1] + O[r][2] * v[2]);
+const rollO = (O, m) => { const c = [0, 1, 2].map(j => ROT[m]([O[0][j], O[1][j], O[2][j]])); return [0, 1, 2].map(r => c.map(col => col[r])); };
+const I3 = () => [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+// which number faces up, down, north, south, east, west (the order dice_core.js uses)
+const facesOf = (O) => [[0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0]].map(w =>
+  LOCAL.find(([n]) => { const t = apply(O, n); return t[0] === w[0] && t[1] === w[1] && t[2] === w[2]; })[1]);
+function drawDie(svg, cx, cy, O, rollDir, th) {
+  const s = DIE_S, h = s / 2, k = s * 0.62;
+  const g = el("g", { id: "die" }, svg);
+  const st = { stroke: "#000", "stroke-width": 1.4, "stroke-linejoin": "round" };
+  let P = (q) => q, V = (v) => v;
+  if (rollDir) {
+    const [ux, uy] = rollDir, px = cx + ux * h, py = cy + uy * h, c = Math.cos(th), sn = Math.sin(th);
+    const slide = (1 - s) * th / (Math.PI / 2);             // squares are 1 apart, the die is s wide
+    V = ([x, y, z]) => { const a = x * ux + y * uy, a2 = a * c + z * sn, z2 = -a * sn + z * c;
+                         return [x + (a2 - a) * ux, y + (a2 - a) * uy, z2]; };
+    P = ([x, y, z]) => { const r = V([x - px, y - py, z]); return [px + r[0] + slide * ux, py + r[1] + slide * uy, r[2]]; };
+  }
+  const W = (loc) => { const t = apply(O, loc); return [cx + h * t[0], cy + h * t[1], h + h * t[2]]; };   // a point on the die
+  const Wv = (loc) => apply(O, loc);                                                                   // a direction
+  // shade by where a face points: up white, east/west darkest, north/south between
+  const shade = (n) => { const v = Math.round(255 - 38 * Math.abs(n[0]) - 20 * Math.abs(n[1])); return `rgb(${v},${v},${v})`; };
+  for (const [n, value, a, b] of LOCAL) {
+    const n2 = V(Wv(n));
+    if (!faces(n2)) continue;
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => P(W(n.map((x, c) => x + i * a[c] + j * b[c]))));
+    poly(corners.map(q => proj(...q)), Object.assign({ fill: shade(n2) }, st), g);
+    pipsOn(g, value, P(W(n)), V(Wv(a).map(x => x * k)), V(Wv(b).map(x => x * k)), 0.075, COL.pip);
+  }
+}
+
+// ---- the route, from the algorithm: kept as long as the die follows it ----
+let plan = [], planAt = 0;
+function replan() { plan = fewestRoute(M, N, pos.x, pos.y, pos.d, goal.x, goal.y, goal.label) || []; planAt = 0; }
+function currentRoute() { return plan.slice(planAt); }
+// the route is hidden until "Peek at solution"; any roll hides it again
+let peek = false;
+function refresh() {
+  draw();
+  document.querySelectorAll(".pad button").forEach(b => b.disabled = finished);
+  $("btnPeek").disabled = finished || !!anim;
+  $("btnPeek").textContent = peek ? "Hide solution" : "Peek at solution";
+}
+$("btnPeek").onclick = () => { if (anim || finished) return; peek = !peek; refresh(); };
+function showFeedback(kind, html) { const fb = $("feedback"); fb.className = "feedback show " + kind; fb.innerHTML = html; }
+function hideFeedback() { $("feedback").className = "feedback"; }
+
+// ---- rolling ----
+function tryRoll(m) {
+  if (finished || anim) return;
+  const nx = pos.x + STEP[m][0], ny = pos.y + STEP[m][1];
+  if (nx < 1 || ny < 1 || nx > N || ny > M) return;
+  const nd = roll(pos.d, m), onGoal = nx === goal.x && ny === goal.y;
+  if (onGoal && nd[0] !== goal.label) {
+    showFeedback("incorrect", `That would land on the goal with ${nd[0]} on top, not ${goal.label}.`);
+    return;
+  }
+  hideFeedback();
+  peek = false;
+  const from = [pos.x - 0.5, pos.y - 0.5], oldO = orient, followed = plan[planAt] === m;
+  orient = rollO(orient, m);
+  pos = { x: nx, y: ny, d: nd }; rolls.push(m);
+  if (followed) planAt++; else replan();                  // a new route only when the die leaves the old one
+  if (onGoal) finished = true;
+  const done = () => refresh();
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
+  anim = true; refresh();
+  const t0 = performance.now(), dur = 260;
+  (function step(t) {
+    const u = Math.min(1, (t - t0) / dur), e = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u);
+    if (u < 1) { draw({ from, m, th: e * Math.PI / 2, O: oldO }); requestAnimationFrame(step); }
+    else { anim = null; done(); }
+  })(t0);
+}
+document.querySelectorAll(".pad button").forEach(b => b.addEventListener("click", () => tryRoll(b.dataset.m)));
+const KEYS = { ArrowUp: "N", ArrowDown: "S", ArrowRight: "E", ArrowLeft: "W", w: "N", s: "S", d: "E", a: "W", W: "N", S: "S", D: "E", A: "W" };
+document.addEventListener("keydown", (e) => { const m = KEYS[e.key]; if (m) { e.preventDefault(); tryRoll(m); } });
+// swipes: the screen direction closest to a compass direction on the board
+const DIRS = { E: [1, 0], N: [0.502, -0.865], W: [-1, 0], S: [-0.502, 0.865] };
+let swipe = null;
+$("canvas").addEventListener("pointerdown", (e) => { swipe = [e.clientX, e.clientY]; });
+$("canvas").addEventListener("pointerup", (e) => {
+  if (!swipe) return;
+  const dx = e.clientX - swipe[0], dy = e.clientY - swipe[1]; swipe = null;
+  if (Math.hypot(dx, dy) < 24) return;
+  let best = null, bv = -Infinity;
+  for (const m in DIRS) { const v = dx * DIRS[m][0] + dy * DIRS[m][1]; if (v > bv) { bv = v; best = m; } }
+  tryRoll(best);
+});
+$("canvas").addEventListener("pointercancel", () => { swipe = null; });
+
+// ---- a new board: random goal square and number, and the die on a random square ----
+const rnd = (k) => 1 + Math.floor(Math.random() * k);
+function newBoard() {
+  for (let t = 0; t < 400; t++) {
+    goal = { x: rnd(N), y: rnd(M), label: rnd(6) };
+    pos = { x: rnd(N), y: rnd(M), d: STD.slice() };
+    if (pos.x === goal.x && pos.y === goal.y) continue;
+    const g = fewestRoute(M, N, pos.x, pos.y, pos.d, goal.x, goal.y, goal.label);
+    if (g === null || g.length < 4) continue;
+    start = { best: g.length }; plan = g; planAt = 0; orient = I3();
+    rolls = []; finished = false; peek = false; hideFeedback(); refresh();
+    return;
+  }
+}
+$("btnNew").onclick = newBoard;
+newBoard();
+</script>
+</body>
+</html>

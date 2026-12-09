@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Search Trees for Non-Crossing Paths</title>
+<meta name="claude:search" content="Get a few random points, every pair connected, and see the search trees that enumerate every non-crossing Hamiltonian path and cycle of that drawing: visibility and reachability searches, unidirectional and bidirectional, plus two cycle searches. Each tree is drawn as dots; tap a node to see its partial path.">
+<script src="enum_core.js"></script>
+<style>
+  :root{
+    --paper:#eaf4fb; --ink:#16324f; --rule:#a9cbe4; --info:#2f6690; --info-soft:#d7ebf7;
+    --good:#1f5c38; --good-soft:#dcf0e2; --danger:#a8384a; --danger-soft:#f6dde1; --ink-soft:#3d5a75;
+    --c2-fill:#e6dcf4; --c2-edge:#6a4baa;
+    --serif: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  }
+  *{box-sizing:border-box;}
+  button, svg{ user-select:none; -webkit-user-select:none; }
+  body{ margin:0; background:var(--paper); color:var(--ink); font-family:var(--serif); line-height:1.5; padding:32px 18px 80px; }
+  .page{ max-width:820px; margin:0 auto; }
+  h1{ font-size:1.55rem; font-weight:700; letter-spacing:0.01em; margin:0 0 4px; border-bottom:3px solid var(--ink); padding-bottom:10px; }
+  h2{ font-size:1.2rem; margin:26px 0 6px; }
+  .subtitle{ font-size:0.92rem; color:var(--ink-soft); font-style:italic; margin:0 0 22px; }
+  button{ font-family:var(--serif); font-size:0.98rem; background:#f5fafd; border:1.5px solid var(--ink); border-radius:3px; padding:9px 16px; cursor:pointer; color:var(--ink); }
+  button:disabled{ opacity:0.4; cursor:default; }
+  @media (hover: hover){ button:hover:not(:disabled){ background:var(--info-soft); border-color:var(--info); } }
+  .newrow{ display:flex; justify-content:flex-end; margin-bottom:12px; }
+  button.primary{ background:var(--ink); border-color:var(--ink); color:#fff; }
+  @media (hover: hover){ button.primary:hover:not(:disabled){ background:var(--info); border-color:var(--info); color:#fff; } }
+  .board{ margin-bottom:14px; }
+  #placer{ display:block; width:100%; max-width:520px; height:auto; margin:0 auto; background:#fff; border:1.5px solid var(--ink); border-radius:4px; }
+
+  .tree{ background:#fff; border:1.5px solid var(--ink); border-radius:4px; padding:10px 12px; margin-bottom:14px; }
+  .tree-head{ display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; }
+  .tree-title{ flex:1 1 260px; }
+  .tree-title b{ font-size:1rem; }
+  .tree-title .what{ font-size:0.84rem; color:var(--ink-soft); }
+  .viewer{ flex:none; width:132px; text-align:center; font-size:0.72rem; color:var(--ink-soft); }
+  .viewer svg{ width:132px; height:132px; display:block; background:#f5fafd; border:1px solid var(--rule); border-radius:3px; }
+  .scroll{ overflow-x:auto; margin-top:8px; }
+  .scroll svg{ display:block; }
+  .legend{ display:flex; gap:14px; flex-wrap:wrap; font-size:0.8rem; color:var(--ink-soft); margin:0 0 12px; }
+  .legend i{ display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
+  .empty{ font-size:0.88rem; color:var(--ink-soft); font-style:italic; }
+
+  .home-nav{ margin-top:28px; padding-top:16px; border-top:1.5px solid var(--rule); }
+  a.home-link{ display:inline-block; font-family:var(--serif); font-size:0.98rem; background:#f5fafd; border:1.5px solid var(--ink); border-radius:3px; padding:9px 18px; color:var(--ink); text-decoration:none; }
+  @media (hover: hover){ a.home-link:hover{ background:var(--info-soft); border-color:var(--info); } }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Search Trees for Non-Crossing Paths</h1>
+  <p class="subtitle">See the search trees from the Hamiltonian path and cycle enumeration.</p>
+
+  <div class="newrow"><button class="primary" id="btnRandom">New points</button></div>
+  <div class="board"><svg id="placer" viewBox="0 0 700 520"></svg></div>
+
+  <div class="legend">
+    <span><i style="background:#16324f"></i>a partial path</span>
+    <span><i style="background:#49a0df"></i>a Hamiltonian path or cycle</span>
+    <span><i style="background:#b9c4ce"></i>a stop: going on would only list a path again, in reverse</span>
+    <span>Tap any node to see its path.</span>
+  </div>
+
+  <h2>Paths</h2>
+  <div id="pathTrees"></div>
+  <h2>Cycles</h2>
+  <div id="cycleTrees"></div>
+
+  <nav class="home-nav"><a class="home-link" href="index.html">&larr; Back to all sites</a></nav>
+</div>
+
+<script>
+document.addEventListener("mousedown", (e) => { if (e.detail > 1) e.preventDefault(); });
+const $ = (id) => document.getElementById(id);
+const ns = "http://www.w3.org/2000/svg";
+function el(name, attrs, parent) { const e = document.createElementNS(ns, name); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+const MAX_PTS = 7, MIN_GAP = 48, COL = { ink: "#16324f", edge: "#9aa9b6", blue: "#49a0df", red: "#d81e3c", gray: "#b9c4ce", trace: "#b9daf2" };
+
+// ---- the drawing: random points in screen units (y down), every pair connected ----
+let pts = [], edges = [];
+// a new point must not be too close to another, nor (nearly) on a line through two others
+function placeOk(p) {
+  if (pts.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < MIN_GAP)) return false;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+    const a = pts[i], b = pts[j];
+    const area2 = Math.abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
+    const L = Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(p[0] - a[0], p[1] - a[1]), Math.hypot(p[0] - b[0], p[1] - b[1]));
+    if (area2 / L < 10) return false;
+  }
+  return true;
+}
+function drawPlacer() {
+  const svg = $("placer"); svg.innerHTML = "";
+  for (const [a, b] of edges) el("line", { x1: pts[a][0], y1: pts[a][1], x2: pts[b][0], y2: pts[b][1], stroke: COL.edge, "stroke-width": 3 }, svg);
+  pts.forEach((p, i) => {
+    el("circle", { cx: p[0], cy: p[1], r: 11, fill: COL.ink }, svg);
+  });
+}
+$("btnRandom").onclick = () => {
+  const n = 5 + Math.floor(Math.random() * 2);            // 5 or 6 points
+  do {
+    pts = [];
+    for (let k = 0; k < 400 && pts.length < n; k++) { const p = [70 + Math.random() * 560, 60 + Math.random() * 400]; if (placeOk(p)) pts.push(p); }
+  } while (pts.length < n);
+  edges = []; for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) edges.push([a, b]);
+  update();
+};
+
+// ---- the trees ----
+const PATH_KINDS = [
+  ["uni_vis", "Unidirectional Visibility"],
+  ["uni_reach", "Unidirectional Reachability"],
+  ["bi_vis", "Bidirectional Visibility"],
+  ["bi_reach", "Bidirectional Reachability"],
+];
+let I = null;
+function update() {
+  drawPlacer();
+  const n = pts.length;
+  const pt = $("pathTrees"), ct = $("cycleTrees"); pt.innerHTML = ""; ct.innerHTML = "";
+  // the trees use y up, as in the thesis; the drawing uses y down
+  I = makeInstance(pts.map(([x, y]) => [x, -y]), edges);
+  for (const [k, name] of PATH_KINDS) pt.appendChild(treeCard(name, buildTree(I, k, 6000), "path", k.startsWith("bi_")));
+  // every pair is connected, so Yamanaka et al.'s search applies
+  ct.appendChild(treeCard("Yamanaka et al.", yamanakaTree(I.P, 6000), "yam", false));
+  ct.appendChild(treeCard("My cycle search", buildTree(I, "cycle", 6000), "cycle", true));
+}
+
+// one tree: title, numbers, the path viewer and the tree itself
+// ring: mark the pivot (only the searches that start from it: bidirectional and my cycle search)
+function treeCard(name, T, mode, ring) {
+  const card = document.createElement("div"); card.className = "tree";
+  const head = document.createElement("div"); head.className = "tree-head";
+  const t = document.createElement("div"); t.className = "tree-title";
+  t.innerHTML = `<b>${name}</b>` + (T.truncated ? `<div class="what">Only the first ${T.nodes.toLocaleString()} nodes are drawn.</div>` : "");
+  const v = document.createElement("div"); v.className = "viewer";
+  const vs = document.createElementNS(ns, "svg"); vs.setAttribute("viewBox", "0 0 700 520"); v.appendChild(vs);
+  const cap = document.createElement("div"); cap.textContent = "Tap a node"; v.appendChild(cap);
+  head.appendChild(t); head.appendChild(v); card.appendChild(head);
+  if (!T.root) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "The search stops at the root: there is nothing to grow."; card.appendChild(p); showPath(vs, cap, null, mode, ring); return card; }
+  const sc = document.createElement("div"); sc.className = "scroll"; card.appendChild(sc);
+  drawTree(sc, T.root, (node) => showPath(vs, cap, node, mode, ring));
+  showPath(vs, cap, T.root, mode, ring);
+  return card;
+}
+// draw a tree as dots: leaves evenly spaced, each parent above the middle of its children
+function drawTree(box, root, onPick) {
+  let leaves = 0, depth = 0;
+  const lay = (nd, d) => {
+    nd.d = d; depth = Math.max(depth, d);
+    if (!nd.kids.length) { nd.x = leaves++; return; }
+    nd.kids.forEach(k => lay(k, d + 1));
+    nd.x = (nd.kids[0].x + nd.kids[nd.kids.length - 1].x) / 2;
+  };
+  lay(root, 0);
+  const avail = Math.max(280, box.clientWidth || 760);
+  const dx = Math.max(7, Math.min(40, (avail - 20) / Math.max(1, leaves))), dy = 34;
+  const W = Math.max(avail, leaves * dx + 20), H = depth * dy + 24;
+  const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, box);
+  const X = (nd) => 10 + nd.x * dx + (W - 20 - (leaves - 1) * dx) / 2 * (leaves * dx + 20 < avail ? 1 : 0), Y = (nd) => 12 + nd.d * dy;
+  const r = dx < 10 ? 2.4 : 3.6;
+  const edgesG = el("g", {}, svg), dots = el("g", {}, svg);
+  let picked = null;
+  const walk = (nd) => {
+    for (const k of nd.kids) { el("line", { x1: X(nd), y1: Y(nd), x2: X(k), y2: Y(k), stroke: COL.edge, "stroke-width": 0.8 }, edgesG); walk(k); }
+    const col = nd.solution ? COL.blue : nd.repeat && !nd.kids.length ? COL.gray : COL.ink;   // dead ends stay black, as on the slides
+    const c = el("circle", { cx: X(nd), cy: Y(nd), r: nd.solution ? r + 0.8 : r, fill: col }, dots);
+    const hit = el("circle", { cx: X(nd), cy: Y(nd), r: Math.max(6, dx / 2), fill: "transparent", style: "cursor:pointer" }, dots);
+    hit.addEventListener("click", () => {
+      if (picked) picked.setAttribute("stroke", "none");
+      c.setAttribute("stroke", "#f2a900"); c.setAttribute("stroke-width", 2.5); picked = c;
+      onPick(nd);
+    });
+  };
+  walk(root);
+  // start scrolled so the root is in view
+  if (W > box.clientWidth + 4) requestAnimationFrame(() => { box.scrollLeft = Math.max(0, X(root) - box.clientWidth / 2); });
+}
+// a node's path on the drawing (the trees use the drawing's points, relabelled)
+function showPath(svg, cap, nd, mode, ring) {
+  svg.innerHTML = "";
+  if (!I) return;
+  const S = (i) => { const p = I.P[i]; return [p[0], -p[1]]; };    // back to screen coordinates
+  for (const [a, b] of I.ends) el("line", { x1: S(a)[0], y1: S(a)[1], x2: S(b)[0], y2: S(b)[1], stroke: "#c3cfda", "stroke-width": 3 }, svg);
+  // a finished cycle (every point on it) is drawn closed, back to its first point
+  const seq = nd && mode === "cycle" && nd.path.length === I.n ? nd.path.concat([nd.path[0]]) : nd ? nd.path : [];
+  if (seq.length > 1) el("polyline", { points: seq.map(i => S(i).join(",")).join(" "), fill: "none", stroke: COL.blue, "stroke-width": 11, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: 0.85 }, svg);
+  for (let i = 0; i < I.n; i++) {
+    const [x, y] = S(i), on = nd && nd.path.includes(i);
+    if (i === I.pivot && ring) el("circle", { cx: x, cy: y, r: 24, fill: "none", stroke: COL.red, "stroke-width": 5 }, svg);
+    el("circle", { cx: x, cy: y, r: 13, fill: on ? COL.ink : "#9aa9b6" }, svg);
+  }
+  if (!nd) { cap.textContent = ""; return; }
+  const L = mode === "yam" ? nd.path.length - 1 : nd.path.length;
+  cap.innerHTML = nd === undefined ? "" : (L === 0 ? "the empty path" : `${L} of ${I.n} points`) + (ring ? '<br><span style="color:#d81e3c">ring = pivot</span>' : "");
+}
+
+$("btnRandom").click();
+</script>
+</body>
+</html>
