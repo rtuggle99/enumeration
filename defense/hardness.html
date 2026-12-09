@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>From 3-SAT to Non-Crossing Paths</title>
 <meta name="claude:search" content="An interactive view of a reduction from 3-SAT to the non-crossing Hamiltonian path and cycle problems. Get a random 3-SAT formula (3 or 4 variables, 2 to 6 clauses), see the graph the reduction draws for it, switch between the path and cycle versions and an undirected version, and toggle variables true or false to follow the path that assignment produces.">
-<script src="hardness_core.js"></script>
+<script src="hardness_core.js?v=2026-12-09b"></script>
 <style>
   :root{
     --paper:#eaf4fb; --ink:#16324f; --rule:#a9cbe4; --info:#2f6690; --info-soft:#d7ebf7;
@@ -61,7 +61,12 @@
   .switch input:checked + .track::before{ transform:translateX(18px); }
   .switch input:focus-visible + .track{ box-shadow:0 0 0 3px var(--info-soft); }
 
-  .board{ background:#fff; border:1.5px solid var(--ink); border-radius:4px; padding:10px; margin-bottom:10px; overflow:auto; }
+  /* one line at every width, and the button keeps one width for both labels, so nothing moves */
+  .walkrow{ display:flex; align-items:center; gap:10px; flex-wrap:nowrap; margin-bottom:10px; font-size:0.9rem; }
+  .walkrow label{ display:flex; align-items:center; gap:8px; flex:0 1 auto; min-width:0; white-space:nowrap; }
+  .walkrow input[type=range]{ width:150px; min-width:60px; flex:0 1 150px; accent-color:var(--info); }
+  .walkrow button{ padding:6px 0; font-size:0.9rem; width:8.6em; flex:none; white-space:nowrap; text-align:center; }
+  .board{ background:#fff; border:1.5px solid var(--ink); border-radius:4px; padding:10px; margin-bottom:10px; overflow:auto; touch-action:pan-x pan-y; }   /* one finger scrolls the box; a pinch zooms the graph (script) */
   #canvas{ display:block; width:100%; min-width:640px; height:auto; }   /* on phones the graph scrolls sideways instead of shrinking */
   .board-hint{ display:none; font-size:0.8rem; color:var(--ink-soft); margin:-4px 0 10px; }
   @media (max-width:680px){ .board-hint{ display:block; } }
@@ -100,8 +105,13 @@
     <label class="switch"><input type="checkbox" id="undirToggle"><span class="track"></span>Undirected version</label>
   </div>
   <div class="legend" id="legend"></div>
+  <div class="walkrow">
+    <label>Walk width <input type="range" id="walkW" min="0.1" max="1" step="0.05" value="1"></label>
+    <div class="spacer"></div>
+    <button id="btnAnim">Draw the walk</button>
+  </div>
   <div class="board"><svg id="canvas"></svg></div>
-  <p class="board-hint">Swipe sideways on the graph to see all of it, or pinch to zoom.</p>
+  <p class="board-hint">Pinch the graph to zoom in or out.</p>
 
   <nav class="home-nav"><a class="home-link" href="index.html">&larr; Back to all sites</a></nav>
 </div>
@@ -205,7 +215,10 @@ function draw() {
     return [x1, y1, x2 - (x2 - x1) * cut / L, y2 - (y2 - y1) * cut / L];
   };
   // the walk, as a light band under everything
-  if (walk.length > 1) el("polyline", { points: walk.map(k => P(k).join(",")).join(" "), fill: "none", stroke: COL.trace, "stroke-width": und ? 7 : 9, "stroke-linecap": "round", "stroke-linejoin": "round" }, svg);
+  stopAnim();
+  traceMax = und ? 7 : 9;                                     // the full width; the slider only thins it
+  if (walk.length > 1) el("polyline", { id: "trace", points: walk.map(k => P(k).join(",")).join(" "), fill: "none", stroke: COL.trace, "stroke-width": traceMax * +$("walkW").value, "stroke-linecap": "round", "stroke-linejoin": "round" }, svg);
+  $("btnAnim").disabled = walk.length < 2;
   if (und) {
     for (const [a, b] of splitInfo.edges) {
       const dm = isDummyV(a) || isDummyV(b);
@@ -267,8 +280,75 @@ document.querySelectorAll("#kindSeg button").forEach(b => b.onclick = () => {
 });
 $("undirToggle").onchange = draw;
 
+// ---- zoom: pinch inside the box (or a trackpad pinch / ctrl+wheel) zooms the graph, not the page ----
+let zoom = 1;
+const board = document.querySelector(".board"), cv = $("canvas");
+const baseW = () => Math.max(640, board.clientWidth - 20);          // the unzoomed width (min 640, as in the CSS)
+const fitZ = () => Math.min(1, (board.clientWidth - 20) / baseW());     // zoomed out this far, the whole graph fits the box's width
+function setZoom(z, cx, cy) {                                        // keep the point (cx, cy) in the box fixed
+  z = Math.max(fitZ(), Math.min(6, z));
+  if (Math.abs(z - 1) < 0.02) z = 1;                                   // snap to the normal size
+  const r = board.getBoundingClientRect(), ox = cx - r.left, oy = cy - r.top;
+  const gx = (board.scrollLeft + ox) / zoom, gy = (board.scrollTop + oy) / zoom;
+  // zoomed in, the box keeps its normal size and the graph zooms inside it; zoomed out, the box shrinks with the graph
+  if (z > 1 && !board.style.height) { cv.style.width = ""; cv.style.minWidth = ""; board.style.height = board.offsetHeight + "px"; }
+  if (z <= 1) board.style.height = "";
+  zoom = z;
+  if (zoom === 1) { cv.style.width = ""; cv.style.minWidth = ""; }
+  else { cv.style.width = baseW() * zoom + "px"; cv.style.minWidth = "0"; }
+  board.scrollLeft = gx * zoom - ox; board.scrollTop = gy * zoom - oy;
+}
+let pinch = null;
+const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+board.addEventListener("touchstart", (e) => { if (e.touches.length === 2) { pinch = { d: dist(e.touches), z: zoom }; e.preventDefault(); } }, { passive: false });
+board.addEventListener("touchmove", (e) => {
+  if (!pinch || e.touches.length !== 2) return;
+  e.preventDefault();
+  const [x, y] = mid(e.touches); setZoom(pinch.z * dist(e.touches) / pinch.d, x, y);
+}, { passive: false });
+board.addEventListener("touchend", (e) => { if (e.touches.length < 2) pinch = null; });
+for (const ev of ["gesturestart", "gesturechange"]) board.addEventListener(ev, (e) => e.preventDefault());   // iOS: no page zoom from the box
+board.addEventListener("wheel", (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY); }, { passive: false });
+window.addEventListener("resize", () => {
+  if (startFit) { board.style.height = ""; zoom = 1; cv.style.width = ""; cv.style.minWidth = ""; if (fitZ() < 1) setZoom(fitZ(), 0, 0); return; }
+  if (zoom === 1) return;
+  board.style.height = ""; cv.style.width = ""; cv.style.minWidth = "";
+  zoom = Math.max(fitZ(), zoom);
+  if (zoom > 1) board.style.height = board.offsetHeight + "px";
+  cv.style.width = baseW() * zoom + "px"; cv.style.minWidth = "0";
+});
+
+// ---- the walk: width and drawing it step by step ----
+let traceMax = 9, animId = null;
+$("walkW").oninput = () => { const t = $("trace"); if (t) t.setAttribute("stroke-width", traceMax * +$("walkW").value); };
+function stopAnim() {
+  if (animId) cancelAnimationFrame(animId); animId = null;
+  const t = $("trace"); if (t) { t.removeAttribute("stroke-dasharray"); t.removeAttribute("stroke-dashoffset"); }
+  $("btnAnim").textContent = "Draw the walk";
+}
+$("btnAnim").onclick = () => {
+  if (animId) { stopAnim(); return; }                       // a second press shows the whole walk again
+  const t = $("trace"); if (!t) return;
+  const L = t.getTotalLength(), dur = Math.min(12000, Math.max(4000, L * 1.2));   // about 0.8 px per ms, 4-12 s
+  t.setAttribute("stroke-dasharray", `${L} ${L}`); t.setAttribute("stroke-dashoffset", L);
+  $("btnAnim").textContent = "Show all";
+  const t0 = performance.now();
+  const step = (now) => {
+    const u = Math.min(1, (now - t0) / dur);
+    t.setAttribute("stroke-dashoffset", L * (1 - u));
+    if (u < 1) animId = requestAnimationFrame(step); else stopAnim();
+  };
+  animId = requestAnimationFrame(step);
+};
+
 randomFormula();
 changed(true);
+// where the graph is wider than the box (phones), start zoomed out so all of it shows
+let startFit = true;
+if (fitZ() < 1) setZoom(fitZ(), 0, 0);
+board.addEventListener("touchstart", () => { startFit = false; }, { passive: true });
+board.addEventListener("wheel", (e) => { if (e.ctrlKey) startFit = false; }, { passive: true });
 </script>
 </body>
 </html>
