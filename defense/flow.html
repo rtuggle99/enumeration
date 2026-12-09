@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flow</title>
+<meta name="claude:search" content="A Flow puzzle (also known as Numberlink): drag to connect matching colored dots with lines that never cross and fill every square of the board. Get a random solvable board (4×4 to 8×8), and see how many of its solutions you can find; a counter lists them all, grouped by shape, and marks the one with the fewest bends.">
+<style>
+  :root{
+    --paper:#eaf4fb;
+    --ink:#16324f;
+    --rule:#a9cbe4;
+    --info:#2f6690;
+    --info-soft:#d7ebf7;
+    --good:#1f5c38;
+    --good-soft:#dcf0e2;
+    --danger:#a8384a;
+    --danger-soft:#f6dde1;
+    --ink-soft:#3d5a75;
+    --serif: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  }
+  *{box-sizing:border-box;}
+  button, svg{ user-select:none; -webkit-user-select:none; }
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--serif);
+    line-height:1.5;
+    padding:32px 18px 80px;
+  }
+  .page{ max-width:680px; margin:0 auto; }
+  h1{
+    font-size:1.55rem; font-weight:700; letter-spacing:0.01em;
+    margin:0 0 4px; border-bottom:3px solid var(--ink); padding-bottom:10px;
+  }
+  .subtitle{ font-size:0.92rem; color:var(--ink-soft); font-style:italic; margin:0 0 22px; }
+  .note{
+    font-size:0.88rem; background:var(--info-soft); border-left:3px solid var(--info);
+    padding:12px 14px; margin-bottom:20px;
+  }
+  .note p{ margin:0 0 8px; }
+  .note p:last-child{ margin-bottom:0; }
+
+  /* ---- settings ---- */
+  .settings{ margin-bottom:12px; }
+  .settings .set-row{ justify-content:flex-end; }
+  .set-row{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  .set-row:last-child{ margin-bottom:0; }
+  .settings-head{ font-size:0.94rem; font-weight:700; margin:0 0 10px; }
+  .set-label{ font-size:0.88rem; font-weight:700; min-width:4.6em; }
+  .seg{ display:flex; flex-wrap:wrap; gap:6px; }
+  .seg button{ padding:6px 11px; font-size:0.9rem; min-width:2.4em; }
+  .seg button.active{ background:var(--ink); border-color:var(--ink); color:#fff; }
+
+  button{
+    font-family:var(--serif); font-size:0.98rem; background:#f5fafd;
+    border:1.5px solid var(--ink); border-radius:3px; padding:9px 18px; cursor:pointer; color:var(--ink);
+  }
+  button:disabled{ opacity:0.4; cursor:default; }
+  button.primary{ background:var(--ink); border-color:var(--ink); color:#fff; }
+  @media (hover: hover){
+    button:hover:not(:disabled):not(.active){ background:var(--info-soft); border-color:var(--info); }
+    button.primary:hover:not(:disabled){ background:var(--info); border-color:var(--info); color:#fff; }
+  }
+
+  /* ---- board ---- */
+  .board{ margin-bottom:10px; }
+  #canvas{ display:block; width:100%; height:auto; max-height:72vh; margin:0 auto;
+           touch-action:none; cursor:pointer; border-radius:3px; }
+  .status{ display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;
+           font-size:0.85rem; color:var(--ink-soft); margin-bottom:12px; }
+  .controls{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+  .spacer{ flex:1 1 auto; }
+
+  .feedback{ font-size:0.94rem; border-radius:4px; padding:14px 16px; margin-bottom:16px; display:none; }
+  .feedback.show{ display:block; }
+  .feedback.correct{ background:var(--good-soft); border-left:3px solid var(--good); }
+  .feedback.info{ background:var(--info-soft); border-left:3px solid var(--info); }
+  .feedback .verdict{ font-weight:700; }
+
+  /* ---- all solutions ---- */
+  .sols{ background:#fff; border:1.5px solid var(--ink); border-radius:4px; padding:12px 14px; margin-bottom:16px; }
+  .sols[hidden]{ display:none; }
+  .sols-head{ font-size:0.94rem; font-weight:700; margin:0 0 4px; }
+  .sols-hint{ font-size:0.82rem; color:var(--ink-soft); margin:0 0 10px; }
+  .sols-hint:empty{ display:none; }
+  .sols-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(92px, 1fr)); gap:10px; }
+  .sol{ position:relative; text-align:center; font-size:0.72rem; color:var(--ink-soft); }
+  .sol svg{ display:block; width:100%; height:auto; border-radius:3px; }
+  .sols-groups{ display:flex; flex-direction:column; gap:10px; }
+  /* the slides' Characterize rows: orange boxes (Claim 3's colors) */
+  .sols-group{ border:1.5px solid #dc7418; border-radius:8px; padding:10px; background:#faede1; }   /* DiceFill!45, as on the slide */
+  .sols-group .sol{ color:#6b3a10; }
+  .sol .fewest{ font-weight:700; color:#9a4a08; }
+  .sol .badge{
+    position:absolute; top:-7px; right:-7px; width:20px; height:20px; border-radius:50%;
+    background:var(--good); color:#fff; font-size:0.75rem; font-weight:700;
+    display:flex; align-items:center; justify-content:center; box-shadow:0 1px 2px rgba(0,0,0,0.3);
+  }
+
+  .home-nav{ margin-top:28px; padding-top:16px; border-top:1.5px solid var(--rule); }
+  a.home-link{
+    display:inline-block; font-family:var(--serif); font-size:0.98rem; background:#f5fafd;
+    border:1.5px solid var(--ink); border-radius:3px; padding:9px 18px; color:var(--ink); text-decoration:none;
+  }
+  a.home-link:focus-visible{ outline:3px solid var(--info); outline-offset:2px; }
+  @media (hover: hover){ a.home-link:hover{ background:var(--info-soft); border-color:var(--info); } }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Flow</h1>
+  <p class="subtitle">Connect each pair of matching dots without crossings, and fill the whole board.</p>
+
+
+
+  <div class="settings">
+    <div class="set-row">
+      <button class="primary" id="btnGenerate">New board</button>
+    </div>
+  </div>
+  <div class="board">
+    <svg id="canvas"></svg>
+  </div>
+  <div class="status">
+    <span id="statPairs"></span>
+    <span id="statFill"></span>
+    <span id="statSols"></span>
+  </div>
+
+  <div class="feedback" id="feedback"></div>
+
+  <div class="controls">
+    <button id="btnUndo" disabled>Undo</button>
+    <button id="btnClear" disabled>Clear</button>
+    <div class="spacer"></div>
+    <button id="btnSols" disabled>Show all solutions</button>
+  </div>
+
+
+  <div class="sols" id="solsPanel" hidden>
+    <p class="sols-head" id="solsHead"></p>
+    <p class="sols-hint" id="solsHint"></p>
+    <div class="sols-grid" id="solsGrid"></div>
+  </div>
+
+  <nav class="home-nav"><a class="home-link" href="index.html">&larr; Back to all sites</a></nav>
+</div>
+
+<script>
+// A double or triple click on the board or a button makes the browser start a
+// text selection; cancel that.
+document.addEventListener("mousedown", (e) => {
+  if (e.detail > 1) e.preventDefault();
+});
+
+// ============================================================
+// core: board generation and the solution counter (pure functions; the
+// counter also runs in a background worker, so it is self-contained)
+// ============================================================
+
+// The dot colors: red, green and blue first, as on the defense slides.
+const COLORS = ["#ff1f1f", "#1fa31f", "#1f4fff", "#eeee00", "#ff8c00", "#00d5ff",
+                "#ff3fd8", "#a5292a", "#8a3ffc", "#ffffff", "#9a9a9a", "#8cff1f"];
+const COLOR_NAMES = ["red", "green", "blue", "yellow", "orange", "cyan",
+                     "pink", "maroon", "purple", "white", "gray", "lime"];
+const MIN_SIDE = 3, MAX_SIDE = 9;
+
+// Most colors a board can hold: each pair's line covers at least 3 squares.
+function maxColors(rows, cols) { return Math.min(COLORS.length, Math.floor(rows * cols / 3)); }
+function defaultColors(rows, cols) { return Math.max(2, Math.min(maxColors(rows, cols), Math.round(rows * cols / 5))); }
+
+function neighbors(cell, rows, cols) {
+  const r = Math.floor(cell / cols), c = cell % cols, out = [];
+  if (r > 0) out.push(cell - cols);
+  if (r < rows - 1) out.push(cell + cols);
+  if (c > 0) out.push(cell - 1);
+  if (c < cols - 1) out.push(cell + 1);
+  return out;
+}
+function adjacent(a, b, cols) {
+  const d = Math.abs(a - b);
+  return d === cols || (d === 1 && Math.floor(a / cols) === Math.floor(b / cols));
+}
+
+// A random path through every square: start from a snake and apply many
+// "backbite" moves (join an end to one of its other neighbors and cut the
+// path where that makes a loop), which keeps it a path through every square.
+function randomFullPath(rows, cols, rand) {
+  let path = [];
+  for (let r = 0; r < rows; r++)
+    for (let k = 0; k < cols; k++) path.push(r * cols + (r % 2 ? cols - 1 - k : k));
+  const n = rows * cols, moves = 400 + 60 * n;
+  const pos = new Int32Array(n);
+  for (let m = 0; m < moves; m++) {
+    if (rand() < 0.5) path.reverse();
+    path.forEach((v, i) => pos[v] = i);
+    const nb = neighbors(path[0], rows, cols).filter(v => pos[v] > 1);
+    if (!nb.length) continue;
+    const i = pos[nb[Math.floor(rand() * nb.length)]];
+    path = path.slice(0, i).reverse().concat(path.slice(i));
+  }
+  return path;
+}
+
+// Cut a path through every square into k pieces of at least 3 squares whose
+// two ends are not side by side. The pieces are one solution of the board;
+// their ends are the dots.
+function generateBoard(rows, cols, k, rand) {
+  rand = rand || Math.random;
+  const n = rows * cols;
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const path = randomFullPath(rows, cols, rand);
+    const extra = n - 3 * k;                 // squares beyond 3 per piece
+    // stars and bars: k-1 bars among extra + k-1 slots, uniformly
+    const slots = [];
+    for (let i = 0; i < extra + k - 1; i++) slots.push(i);
+    for (let i = slots.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [slots[i], slots[j]] = [slots[j], slots[i]]; }
+    const bars = slots.slice(0, k - 1).sort((a, b) => a - b);
+    const lens = []; let prev = -1;
+    for (const b of bars) { lens.push(3 + (b - prev - 1)); prev = b; }
+    lens.push(3 + (extra + k - 1 - prev - 1));
+    const pieces = []; let at = 0;
+    for (const L of lens) { pieces.push(path.slice(at, at + L)); at += L; }
+    if (pieces.some(p => adjacent(p[0], p[p.length - 1], cols))) continue;
+    return { rows, cols, ends: pieces.map(p => [p[0], p[p.length - 1]]), solution: pieces };
+  }
+  return null;
+}
+
+// Count every solution: for each color a line from one dot to the other, no
+// two lines sharing a square, every square used. Lines are told apart by the
+// squares they pass through in order, so two solutions that color the
+// squares the same but route a line differently both count.
+// Stops at `cap` solutions or after `budgetMs`; returns the solutions found
+// (up to keep), the count, and whether the count is complete.
+function countSolutions(rows, cols, ends, cap, keep, budgetMs) {
+  const n = rows * cols, K = ends.length;
+  const nb = [];
+  for (let v = 0; v < n; v++) {
+    const r = Math.floor(v / cols), c = v % cols, o = [];
+    if (r > 0) o.push(v - cols); if (r < rows - 1) o.push(v + cols);
+    if (c > 0) o.push(v - 1); if (c < cols - 1) o.push(v + 1);
+    nb.push(o);
+  }
+  const occ = new Int16Array(n).fill(-1);
+  ends.forEach(([a, b], c) => { occ[a] = c; occ[b] = c; });
+  let free = n - 2 * K;
+  // colors with closer dots first: they branch less
+  const md = ([a, b]) => Math.abs(Math.floor(a / cols) - Math.floor(b / cols)) + Math.abs(a % cols - b % cols);
+  const order = ends.map((e, c) => c).sort((x, y) => md(ends[x]) - md(ends[y]));
+  const paths = ends.map(() => []);
+  const sols = [];
+  let count = 0, stopped = false, minBends = Infinity;
+  const t0 = Date.now();
+  let ticks = 0;
+  const comp = new Int32Array(n);
+
+  // Necessary conditions, checked after every step (`ci` = the color being
+  // drawn, `h` its current end, `t` the dot it is heading for):
+  //  - every free square has at least 2 neighbors a line could come from
+  //    (free squares, or the open ends: h, t and the later colors' dots);
+  //  - each group of connected free squares touches both ends of some
+  //    unfinished line (a line runs through one group only);
+  //  - each unfinished line can still reach its other dot.
+  function feasible(ci, h, t) {
+    const open = new Int8Array(n);
+    open[h] = 1; open[t] = 1;
+    for (let j = ci + 1; j < K; j++) { open[ends[order[j]][0]] = 1; open[ends[order[j]][1]] = 1; }
+    for (let v = 0; v < n; v++) {
+      if (occ[v] !== -1) continue;
+      let deg = 0;
+      for (const w of nb[v]) if (occ[w] === -1 || open[w]) deg++;
+      if (deg < 2) return false;
+    }
+    comp.fill(-1);
+    let nc = 0;
+    const touch = [];               // per group: set of open squares it touches
+    for (let v = 0; v < n; v++) {
+      if (occ[v] !== -1 || comp[v] !== -1) continue;
+      const st = [v], tset = new Set();
+      comp[v] = nc;
+      while (st.length) {
+        const x = st.pop();
+        for (const w of nb[x]) {
+          if (occ[w] === -1) { if (comp[w] === -1) { comp[w] = nc; st.push(w); } }
+          else if (open[w]) tset.add(w);
+        }
+      }
+      touch.push(tset); nc++;
+    }
+    const pairs = [[h, t]];
+    for (let j = ci + 1; j < K; j++) pairs.push(ends[order[j]]);
+    for (const [a, b] of pairs) {
+      if (nb[a].includes(b)) continue;
+      if (!touch.some(s => s.has(a) && s.has(b))) return false;
+    }
+    for (const s of touch) if (!pairs.some(([a, b]) => s.has(a) && s.has(b))) return false;
+    return true;
+  }
+
+  function extend(ci, h) {
+    if (stopped) return;
+    if ((++ticks & 1023) === 0 && Date.now() - t0 > budgetMs) { stopped = true; return; }
+    const c = order[ci], t = ends[c][1];
+    for (const w of nb[h]) {
+      if (w === t) {
+        paths[c].push(w);
+        if (ci === K - 1) {
+          if (free === 0) {
+            count++;
+            let bends = 0;                  // squares where a line turns
+            for (const p of paths) for (let i = 1; i + 1 < p.length; i++) if (p[i] - p[i - 1] !== p[i + 1] - p[i]) bends++;
+            if (bends < minBends) minBends = bends;
+            if (sols.length < keep) sols.push(paths.map(p => p.slice()));
+            if (count >= cap) stopped = true;
+          }
+        } else if (feasible(ci + 1, ends[order[ci + 1]][0], ends[order[ci + 1]][1])) {
+          paths[order[ci + 1]] = [ends[order[ci + 1]][0]];
+          extend(ci + 1, ends[order[ci + 1]][0]);
+        }
+        paths[c].pop();
+        if (stopped) return;
+        continue;
+      }
+      if (occ[w] !== -1) continue;
+      occ[w] = c; free--; paths[c].push(w);
+      if (feasible(ci, w, t)) extend(ci, w);
+      paths[c].pop(); free++; occ[w] = -1;
+      if (stopped) return;
+    }
+  }
+  const c0 = order[0];
+  paths[c0] = [ends[c0][0]];
+  if (feasible(0, ends[c0][0], ends[c0][1])) extend(0, ends[c0][0]);
+  return { count, sols, complete: !stopped, minBends };
+}
+
+// Bends in a solution: the squares where a line turns, over all its lines.
+// (The slides' Optimize question: which solution has the fewest bends?)
+function bendCount(paths, cols) {
+  let b = 0;
+  for (const p of paths)
+    for (let i = 1; i + 1 < p.length; i++)
+      if (p[i] - p[i - 1] !== p[i + 1] - p[i]) b++;
+  return b;
+}
+
+// A solution's key: each line as its squares in order, from the color's first dot.
+function solutionKey(paths, ends) {
+  return paths.map((p, c) => (p[0] === ends[c][0] ? p : p.slice().reverse()).join(",")).join("|");
+}
+// ===== end core =====
+
+// ============================================================
+// counting in the background, so the board never freezes
+// ============================================================
+const COUNT_CAP = 1000, KEEP = 120, BUDGET_MS = 4000;
+let worker = null;
+function startCount(board, onDone) {
+  if (worker) { worker.terminate(); worker = null; }
+  const src = countSolutions.toString() +
+    "\nonmessage = (e) => { const d = e.data; postMessage(countSolutions(d.rows, d.cols, d.ends, d.cap, d.keep, d.budget)); };";
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+    worker.onmessage = (e) => { onDone(e.data); worker.terminate(); worker = null; };
+    worker.postMessage({ rows: board.rows, cols: board.cols, ends: board.ends, cap: COUNT_CAP, keep: KEEP, budget: BUDGET_MS });
+  } catch (err) {
+    // no workers (e.g. opened from a file in some browsers): count here, quickly
+    setTimeout(() => onDone(countSolutions(board.rows, board.cols, board.ends, COUNT_CAP, KEEP, 1500)), 30);
+  }
+}
+
+// ============================================================
+// state
+// ============================================================
+const SIZES = [[4, 4], [5, 5], [6, 6], [7, 7], [8, 8]];
+let board = null;                // { rows, cols, ends, solution }
+let paths = [];                  // per color: squares in order, starting at one of its dots
+let history = [];                // undo stack
+let drag = null;                 // { color, base, snapshot, changed }
+let counted = null;              // { count, sols, complete } once the count is in
+let found = new Set();           // solution keys found on this board
+let lastSolvedKey = null, lastWasNew = true;
+
+const $ = (id) => document.getElementById(id);
+
+
+// ============================================================
+// a random board: any size, and a number of colors near the size's default
+// ============================================================
+function randomSettings() {
+  const [r, c] = SIZES[Math.floor(Math.random() * SIZES.length)];
+  const d = defaultColors(r, c), lo = Math.max(2, d - 1), hi = Math.min(maxColors(r, c), d + 1);
+  return [r, c, lo + Math.floor(Math.random() * (hi - lo + 1))];
+}
+
+// ============================================================
+// drawing the board
+// ============================================================
+const CELL = 100, PAD = 6;
+const ns = "http://www.w3.org/2000/svg";
+function el(name, attrs, parent) {
+  const e = document.createElementNS(ns, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function center(v, cols) { return [(v % cols) * CELL + CELL / 2, Math.floor(v / cols) * CELL + CELL / 2]; }
+
+// one board picture: used for the live board and for every thumbnail
+function drawBoardInto(svg, b, ps, thumb) {
+  svg.innerHTML = "";
+  const W = b.cols * CELL, H = b.rows * CELL;
+  svg.setAttribute("viewBox", `${-PAD} ${-PAD} ${W + 2 * PAD} ${H + 2 * PAD}`);
+  el("rect", { x: -PAD, y: -PAD, width: W + 2 * PAD, height: H + 2 * PAD, fill: "#000", rx: 6 }, svg);
+  // squares a line passes through get a dark wash of its color
+  ps.forEach((p, c) => p.forEach(v => {
+    el("rect", { x: (v % b.cols) * CELL, y: Math.floor(v / b.cols) * CELL, width: CELL, height: CELL,
+                 fill: COLORS[c], "fill-opacity": 0.27 }, svg);
+  }));
+  for (let r = 0; r <= b.rows; r++) el("line", { x1: 0, y1: r * CELL, x2: W, y2: r * CELL, stroke: "#6e5a2e", "stroke-width": 3 }, svg);
+  for (let c = 0; c <= b.cols; c++) el("line", { x1: c * CELL, y1: 0, x2: c * CELL, y2: H, stroke: "#6e5a2e", "stroke-width": 3 }, svg);
+  ps.forEach((p, c) => {
+    if (p.length < 2) return;
+    el("polyline", { points: p.map(v => center(v, b.cols).join(",")).join(" "), fill: "none",
+                     stroke: COLORS[c], "stroke-width": 32, "stroke-linecap": "round", "stroke-linejoin": "round" }, svg);
+  });
+  b.ends.forEach(([x, y], c) => [x, y].forEach(v => {
+    const [cx, cy] = center(v, b.cols);
+    el("circle", { cx, cy, r: 33, fill: COLORS[c] }, svg);
+  }));
+}
+function render() {
+  drawBoardInto($("canvas"), board, paths, false);
+  const done = board.ends.filter((e, c) => isComplete(c)).length;
+  const covered = new Set(); paths.forEach(p => { if (p.length >= 2) p.forEach(v => covered.add(v)); });
+  const n = board.rows * board.cols;
+  $("statPairs").textContent = `Pairs connected: ${done} / ${board.ends.length}`;
+  $("statFill").textContent = `Board filled: ${Math.round(100 * covered.size / n)}%`;
+  $("btnUndo").disabled = history.length === 0;
+  $("btnClear").disabled = paths.every(p => p.length === 0);
+}
+function renderSolsStatus() {
+  if (!counted) { $("statSols").textContent = "Counting solutions…"; $("btnSols").disabled = true; return; }
+  $("statSols").textContent = counted.complete ? `Solutions: ${counted.count}` : "Solutions: too many to count";
+  $("btnSols").disabled = false;
+}
+
+// ============================================================
+// lines
+// ============================================================
+function isComplete(c) {
+  const p = paths[c], [a, b] = board.ends[c];
+  return p.length >= 2 && ((p[0] === a && p[p.length - 1] === b) || (p[0] === b && p[p.length - 1] === a));
+}
+function dotColor(v) {
+  for (let c = 0; c < board.ends.length; c++) if (board.ends[c][0] === v || board.ends[c][1] === v) return c;
+  return -1;
+}
+function lineAt(v) {                         // which color's line passes through v
+  for (let c = 0; c < paths.length; c++) { const i = paths[c].indexOf(v); if (i >= 0) return [c, i]; }
+  return [-1, -1];
+}
+function copyPaths(ps) { return ps.map(p => p.slice()); }
+
+function cellFromEvent(e) {
+  const svg = $("canvas"), box = svg.getBoundingClientRect();
+  const vb = svg.viewBox.baseVal;
+  const x = vb.x + (e.clientX - box.left) / box.width * vb.width;
+  const y = vb.y + (e.clientY - box.top) / box.height * vb.height;
+  const c = Math.floor(x / CELL), r = Math.floor(y / CELL);
+  if (r < 0 || c < 0 || r >= board.rows || c >= board.cols) return -1;
+  return r * board.cols + c;
+}
+
+// The line being drawn is `drag.base`; every other line is its version from
+// when the drag began, cut short where the line being drawn now crosses it
+// (so backing off restores it, as in the game).
+function applyDrag() {
+  const mine = new Set(drag.base);
+  paths = drag.snapshot.map((p, c) => {
+    if (c === drag.color) return drag.base.slice();
+    const i = p.findIndex(v => mine.has(v));
+    return i < 0 ? p.slice() : p.slice(0, i);
+  });
+}
+// one step of the drag into a neighboring square v; false if blocked
+function stepTo(v) {
+  const p = drag.base, c = drag.color, head = p[p.length - 1];
+  if (!adjacent(head, v, board.cols)) return false;
+  if (p.length >= 2 && v === p[p.length - 2]) { p.pop(); return true; }        // backing up
+  const i = p.indexOf(v);
+  if (i >= 0) { p.length = i + 1; return true; }                                // back onto own line
+  const [a, b] = board.ends[c];
+  const other = p[0] === a ? b : a;
+  if (head === other) return false;                                             // already finished
+  const dc = dotColor(v);
+  if (dc >= 0 && dc !== c) return false;                                        // another color's dot
+  p.push(v);
+  return true;
+}
+function onDown(e) {
+  if (!board) return;
+  const v = cellFromEvent(e);
+  if (v < 0) return;
+  let c = dotColor(v), base;
+  if (c >= 0) base = [v];                                     // start fresh from a dot
+  else {
+    const [lc, i] = lineAt(v);
+    if (lc < 0) return;
+    c = lc; base = paths[lc].slice(0, i + 1);                 // pick a line up where you touch it
+  }
+  e.preventDefault();
+  $("canvas").setPointerCapture(e.pointerId);
+  drag = { color: c, base, snapshot: copyPaths(paths), before: copyPaths(paths), last: v };
+  applyDrag(); render();
+}
+function onMove(e) {
+  if (!drag) return;
+  const target = cellFromEvent(e);
+  if (target < 0 || target === drag.last) return;
+  // walk square by square toward where the finger is (fast drags skip squares)
+  let guard = 0;
+  while (drag.last !== target && guard++ < 50) {
+    const cols = board.cols;
+    const [r0, c0] = [Math.floor(drag.last / cols), drag.last % cols];
+    const [r1, c1] = [Math.floor(target / cols), target % cols];
+    let next;
+    if (Math.abs(r1 - r0) >= Math.abs(c1 - c0)) next = drag.last + (r1 > r0 ? cols : -cols);
+    else next = drag.last + (c1 > c0 ? 1 : -1);
+    drag.last = next;
+    if (drag.base[drag.base.length - 1] !== next && !stepTo(next)) { drag.last = drag.base[drag.base.length - 1]; break; }
+  }
+  applyDrag(); render();
+}
+function onUp() {
+  if (!drag) return;
+  const changed = JSON.stringify(drag.before) !== JSON.stringify(paths);
+  if (changed) history.push(drag.before);
+  // a line that is just its dot is no line
+  paths = paths.map(p => (p.length === 1 ? [] : p));
+  drag = null;
+  render();
+  if (changed) checkSolved();
+}
+const cv = $("canvas");
+cv.addEventListener("pointerdown", onDown);
+cv.addEventListener("pointermove", onMove);
+cv.addEventListener("pointerup", onUp);
+cv.addEventListener("pointercancel", onUp);
+
+// ============================================================
+// solved?
+// ============================================================
+function showFeedback(kind, html) {
+  const fb = $("feedback");
+  fb.className = "feedback show " + kind;
+  fb.innerHTML = html;
+}
+function hideFeedback() { $("feedback").className = "feedback"; }
+function foundLine() {
+  if (!counted) return `You've found ${found.size} so far. (Still counting this board's solutions.)`;
+  if (!counted.complete) return `You've found ${found.size} of this board's many solutions.`;
+  const total = `${counted.count}`;
+  const word = counted.count === 1 ? "solution" : "solutions";
+  if (counted.complete && found.size >= counted.count)
+    return counted.count === 1 ? "This board has just one solution, and you found it."
+                               : `You've found all ${counted.count} of this board's solutions.`;
+  return `You've found ${found.size} of this board's ${total} ${word}.`;
+}
+// the "Solved!" message: what you found, and how your bends compare with the fewest
+function solvedMessage(isNew) {
+  const head = isNew ? "Solved!" : "Solved, but you've found this one already.";
+  let msg = `<span class="verdict">${head}</span> ${foundLine()}`;
+  const mine = bendCount(paths, board.cols);
+  if (counted && counted.complete) {
+    msg += mine === counted.minBends
+      ? ` Your solution has ${mine} bend${mine === 1 ? "" : "s"}, the fewest possible.`
+      : ` Your solution has ${mine} bends; the fewest possible is ${counted.minBends}.`;
+  } else {
+    msg += ` Your solution has ${mine} bend${mine === 1 ? "" : "s"}.`;
+  }
+  if (counted && (!counted.complete || found.size < counted.count)) msg += " Clear the board and look for another.";
+  return msg;
+}
+function checkSolved() {
+  const n = board.rows * board.cols;
+  const all = board.ends.every((e, c) => isComplete(c));
+  const covered = new Set(); paths.forEach(p => p.forEach(v => covered.add(v)));
+  if (!all) { hideFeedback(); lastSolvedKey = null; return; }
+  if (covered.size < n) {
+    lastSolvedKey = null;
+    showFeedback("info", `<span class="verdict">Every pair is connected</span>, but ${n - covered.size} ` +
+      `${n - covered.size === 1 ? "square is" : "squares are"} still empty. Every square has to be used.`);
+    return;
+  }
+  const key = solutionKey(paths, board.ends);
+  const isNew = !found.has(key);
+  found.add(key); lastSolvedKey = key; lastWasNew = isNew;
+  showFeedback("correct", solvedMessage(isNew));
+  if (!$("solsPanel").hidden) renderSols();
+}
+
+// ============================================================
+// all solutions
+// ============================================================
+// Group the solutions the way the slides do ("grouped by how green goes"):
+// by the shape of one color's line, choosing the color whose line takes the
+// fewest different shapes (but more than one). Only when every solution is listed.
+const BEST_LINE = " One idea of \u201cbest\u201d is a solution with the fewest bends overall.";
+function groupSolutions(sols) {
+  let best = null;
+  board.ends.forEach((e, c) => {
+    const groups = new Map();
+    sols.forEach((ps, i) => {
+      const p = ps[c][0] === e[0] ? ps[c] : ps[c].slice().reverse();
+      const k = p.join(",");
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(i);
+    });
+    if (groups.size > 1 && (!best || groups.size < best.groups.length)) best = { color: c, groups: [...groups.values()] };
+  });
+  return best;
+}
+function solThumb(ps, i, bends, fewest) {
+  const d = document.createElement("div");
+  const key = solutionKey(ps, board.ends);
+  d.className = "sol" + (found.has(key) ? " found" : "");
+  const svg = document.createElementNS(ns, "svg");
+  drawBoardInto(svg, board, ps, true);
+  d.appendChild(svg);
+  if (found.has(key)) { const bd = document.createElement("div"); bd.className = "badge"; bd.textContent = "\u2713"; d.appendChild(bd); }
+  const lab = document.createElement("div");
+  lab.innerHTML = `#${i + 1} \u00b7 ${bends} bend${bends === 1 ? "" : "s"}` + (fewest ? '<br><span class="fewest">fewest bends</span>' : "");
+  d.appendChild(lab);
+  return d;
+}
+function renderSols() {
+  const sols = counted.sols, all = counted.complete && sols.length === counted.count;
+  const bends = sols.map(ps => bendCount(ps, board.cols));
+  const minB = counted.complete ? counted.minBends : Math.min(...bends);
+  let head;
+  if (counted.complete) head = counted.count === 1 ? "This board's only solution" : `All ${counted.count} solutions`;
+  else head = `Some of this board's solutions (too many to count; the first ${sols.length} found)`;
+  if (counted.complete && !all) head += ` (the first ${sols.length} shown)`;
+  $("solsHead").textContent = head;
+  const grid = $("solsGrid"); grid.innerHTML = "";
+  const grouping = all && counted.count > 2 ? groupSolutions(sols) : null;
+  // order: fewest bends first, so the best solution is always #1; within a
+  // box by bends, the boxes by their best solution (then the bigger box first)
+  const byBends = (i, j) => bends[i] - bends[j] || i - j;
+  if (grouping) {
+    const name = COLOR_NAMES[grouping.color];
+    $("solsHint").textContent = `One way to group solutions is based on what the ${name} line looks like.` + BEST_LINE;
+    grid.className = "sols-groups";
+    let shown = 0;                          // number them in the order they appear
+    grouping.groups.forEach(g => g.sort(byBends));
+    grouping.groups.sort((g, h) => bends[g[0]] - bends[h[0]] || h.length - g.length || g[0] - h[0]);
+    grouping.groups.forEach((g) => {
+      const box = document.createElement("div"); box.className = "sols-group";
+      const inner = document.createElement("div"); inner.className = "sols-grid";
+      g.forEach(i => inner.appendChild(solThumb(sols[i], shown++, bends[i], counted.complete && bends[i] === minB)));
+      box.appendChild(inner); grid.appendChild(box);
+    });
+  } else {
+    $("solsHint").textContent = sols.length > 1 ? BEST_LINE.trim() : "";
+    grid.className = "sols-grid";
+    sols.map((ps, i) => i).sort(byBends).forEach((i, k) =>
+      grid.appendChild(solThumb(sols[i], k, bends[i], counted.complete && counted.count > 1 && bends[i] === minB)));
+  }
+}
+$("btnSols").onclick = () => {
+  const p = $("solsPanel");
+  p.hidden = !p.hidden;
+  $("btnSols").textContent = p.hidden ? "Show all solutions" : "Hide solutions";
+  if (!p.hidden) { renderSols(); reveal($("solsHead")); }
+};
+
+// ============================================================
+// buttons
+// ============================================================
+$("btnUndo").onclick = () => {
+  if (!history.length) return;
+  paths = history.pop(); render(); checkSolved();
+};
+$("btnClear").onclick = () => {
+  history.push(copyPaths(paths));
+  paths = board.ends.map(() => []); render(); hideFeedback();
+};
+function newBoard() {
+  const [r, c, k] = randomSettings();
+  board = generateBoard(r, c, k);
+  paths = board.ends.map(() => []);
+  history = []; found = new Set(); counted = null; lastSolvedKey = null;
+  hideFeedback();
+  $("solsPanel").hidden = true; $("btnSols").textContent = "Show all solutions";
+  render(); renderSolsStatus();
+  const mine = board;
+  startCount(board, (res) => {
+    if (board !== mine) return;              // a newer board was generated meanwhile
+    // the board's own solution is always one of them, even if the count ran out of time
+    const own = solutionKey(mine.solution, mine.ends);
+    if (!res.complete && !res.sols.some(ps => solutionKey(ps, mine.ends) === own)) res.sols.unshift(mine.solution);
+    counted = res; renderSolsStatus();
+    if ($("feedback").classList.contains("correct")) checkSolvedText();
+  });
+}
+// refresh the "found k of N" line once the count arrives
+function checkSolvedText() {
+  if (lastSolvedKey) showFeedback("correct", solvedMessage(lastWasNew));
+}
+// scroll something into view only if it isn't already fully on screen
+function reveal(elm) {
+  const r = elm.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > window.innerHeight)
+    elm.scrollIntoView({ behavior: "smooth", block: r.height > window.innerHeight ? "start" : "nearest" });
+}
+$("btnGenerate").onclick = () => { newBoard(); };
+
+newBoard();
+</script>
+</body>
+</html>

@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Colored Points</title>
+<meta name="claude:search" content="Random colored points, and every non-crossing path through all of them that steps from each color to the next; tap a path to draw it large.">
+<script src="colored_core.js"></script>
+<style>
+  :root{
+    --paper:#eaf4fb; --ink:#16324f; --rule:#a9cbe4; --info:#2f6690; --info-soft:#d7ebf7;
+    --good:#1f5c38; --good-soft:#dcf0e2; --ink-soft:#3d5a75;
+    --serif: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  }
+  *{box-sizing:border-box;}
+  button, svg{ user-select:none; -webkit-user-select:none; }
+  body{ margin:0; background:var(--paper); color:var(--ink); font-family:var(--serif); line-height:1.5; padding:32px 18px 80px; }
+  .page{ max-width:720px; margin:0 auto; }
+  h1{ font-size:1.55rem; font-weight:700; letter-spacing:0.01em; margin:0 0 4px; border-bottom:3px solid var(--ink); padding-bottom:10px; }
+  .subtitle{ font-size:0.92rem; color:var(--ink-soft); font-style:italic; margin:0 0 22px; }
+  button{ font-family:var(--serif); font-size:0.98rem; background:#f5fafd; border:1.5px solid var(--ink); border-radius:3px; padding:9px 16px; cursor:pointer; color:var(--ink); }
+  @media (hover: hover){ button:hover:not(.active){ background:var(--info-soft); border-color:var(--info); } }
+
+  .board{ background:#fff; border:1.5px solid var(--ink); border-radius:4px; padding:6px; margin-bottom:10px; }
+  #canvas{ display:block; width:100%; height:auto; }
+  .newrow{ display:flex; justify-content:flex-end; margin-bottom:12px; }
+  button.primary{ background:var(--ink); border-color:var(--ink); color:#fff; }
+  @media (hover: hover){ button.primary:hover{ background:var(--info) !important; border-color:var(--info) !important; color:#fff; } }
+  .status{ font-size:0.94rem; border-radius:4px; padding:12px 14px; margin-bottom:12px; background:var(--good-soft); border-left:3px solid var(--good); }
+  .row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .spacer{ flex:1 1 auto; }
+  .legend{ display:flex; flex-wrap:wrap; gap:4px 10px; font-size:0.85rem; color:var(--ink-soft); align-items:center; }
+  .legend svg{ width:14px; height:14px; vertical-align:-2px; }
+  .switch{ display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:0.9rem; }
+  .switch input{ position:absolute; opacity:0; width:1px; height:1px; }
+  .track{ position:relative; width:42px; height:24px; border-radius:999px; background:var(--rule); transition:background 0.15s; flex:none; }
+  .track::before{ content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(22,50,79,0.35); transition:transform 0.15s; }
+  .switch input:checked + .track{ background:var(--info); }
+  .switch input:checked + .track::before{ transform:translateX(18px); }
+
+  .settings{ background:#fff; border:1.5px solid var(--ink); border-radius:4px; padding:12px 14px; margin-bottom:16px; }
+  .settings-head{ font-size:0.94rem; font-weight:700; margin:0 0 10px; }
+  .set-row{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  .set-label{ font-size:0.88rem; font-weight:700; min-width:7.2em; }
+  .seg{ display:flex; flex-wrap:wrap; gap:6px; }
+  .seg button{ padding:6px 11px; font-size:0.9rem; min-width:2.4em; }
+  .seg button.active{ background:var(--ink); border-color:var(--ink); color:#fff; }
+
+  .sols{ background:#fff; border:1.5px solid var(--ink); border-radius:4px; padding:12px 14px; margin-bottom:16px; }
+  .sols-head{ font-size:0.94rem; font-weight:700; margin:0 0 4px; }
+  .sols-hint{ font-size:0.82rem; color:var(--ink-soft); margin:0 0 10px; }
+  .sols-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(96px, 1fr)); gap:10px; }
+  .sol{ text-align:center; font-size:0.72rem; color:var(--ink-soft); cursor:pointer; border:2px solid transparent; border-radius:5px; padding:2px; }
+  .sol.on{ border-color:var(--info); background:var(--info-soft); }
+  .sol svg{ display:block; width:100%; height:auto; border-radius:3px; background:#fbfdff; }
+  .note{ font-size:0.86rem; color:var(--ink-soft); margin:0 0 14px; }
+
+  .home-nav{ margin-top:28px; padding-top:16px; border-top:1.5px solid var(--rule); }
+  a.home-link{ display:inline-block; font-family:var(--serif); font-size:0.98rem; background:#f5fafd; border:1.5px solid var(--ink); border-radius:3px; padding:9px 18px; color:var(--ink); text-decoration:none; }
+  @media (hover: hover){ a.home-link:hover{ background:var(--info-soft); border-color:var(--info); } }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Colored Points</h1>
+  <p class="subtitle">Below are all the non-crossing paths through these colored points that visit the colors sequentially.</p>
+
+  <div class="newrow"><button class="primary" id="btnNew">New points</button></div>
+  <div class="legend" id="legend"></div>
+  <div class="board"><svg id="canvas"></svg></div>
+
+  <div class="sols" id="sols">
+    <p class="sols-head" id="solsHead"></p>
+    <div class="sols-grid" id="solsGrid"></div>
+  </div>
+
+  <nav class="home-nav"><a class="home-link" href="index.html">&larr; Back to all sites</a></nav>
+</div>
+
+<script>
+document.addEventListener("mousedown", (e) => { if (e.detail > 1) e.preventDefault(); });
+const $ = (id) => document.getElementById(id);
+const COLORS = ["#ff0032", "#00b900", "#8da0f3", "#e68dff", "#f08c1e", "#14a5a0"];      // the slides' red, green, blue, purple, then two more
+const NAMES = ["red", "green", "blue", "purple", "orange", "teal"];
+const JITTER = 0.05;
+let k = 4, n = 3, S = null, sol = null, items = [], chosen = 0;
+
+const ns = "http://www.w3.org/2000/svg";
+function el(name, attrs, parent) { const e = document.createElementNS(ns, name); for (const a in attrs) e.setAttribute(a, attrs[a]); if (parent) parent.appendChild(e); return e; }
+
+
+function generate() {
+  k = 3 + Math.floor(Math.random() * 3);               // 3 to 5 colors
+  n = 2 + Math.floor(Math.random() * 3);               // 2 to 4 points per color
+  // keep drawing random sets until one has at least one path
+  for (let t = 0; t < 400; t++) {
+    const T = makeSet(k, n, (Math.random() * 2 ** 31) | 0, JITTER);
+    if (!T) continue;
+    const r = spiralSolutions(T);
+    if (r.count > 0) {
+      S = T; sol = r;
+      // one entry per cycle (its N rotations are all paths), then the paths that don't close up
+      const cycles = new Map(), open = [];
+      for (const p of sol.paths) {
+        if (!sol.cyc.has(p.join(","))) { open.push({ path: p, cycle: false }); continue; }
+        const m = p.indexOf(Math.min(...p)), rot = p.slice(m).concat(p.slice(0, m)), key = rot.join(",");
+        if (!cycles.has(key)) cycles.set(key, { path: rot, cycle: true });
+      }
+      open.sort((a, b) => S.pts[a.path[0]].c - S.pts[b.path[0]].c);
+      items = [...cycles.values(), ...open];
+      chosen = 0; render(); return;
+    }
+  }
+}
+// ---- drawing ----
+function frame() {
+  const xs = S.pts.map(p => p.x), ys = S.pts.map(p => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const span = Math.max(x1 - x0, y1 - y0), m = span * 0.08;
+  // pad the narrower side so the picture is at least as wide as it is tall (tall sets would fill the screen)
+  let w = x1 - x0 + 2 * m, h = y1 - y0 + 2 * m, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  if (w < h * 1.25) w = h * 1.25; else if (h < w * 0.6) h = w * 0.6;
+  return { x0: cx - w / 2, x1: cx + w / 2, y0: cy - h / 2, y1: cy + h / 2, span };
+}
+function drawSet(svg, path, opts) {
+  svg.innerHTML = "";
+  const F = frame(), W = F.x1 - F.x0, H = F.y1 - F.y0;
+  svg.setAttribute("viewBox", `${F.x0} ${-F.y1} ${W} ${H}`);
+  const u = F.span / 100;                                   // drawing unit
+  const P = (p) => [p.x, -p.y];
+  if (opts.lines) {
+    for (let i = 0; i < S.k; i++) {                         // the line {x : n.x = o}, clipped to the frame
+      const [nx, ny] = S.sepN[i], o = S.sepO[i], seg = [];
+      const tryPt = (x, y) => { if (x >= F.x0 - 1e-9 && x <= F.x1 + 1e-9 && y >= F.y0 - 1e-9 && y <= F.y1 + 1e-9) seg.push([x, y]); };
+      if (Math.abs(ny) > 1e-9) { tryPt(F.x0, (o - nx * F.x0) / ny); tryPt(F.x1, (o - nx * F.x1) / ny); }
+      if (Math.abs(nx) > 1e-9) { tryPt((o - ny * F.y0) / nx, F.y0); tryPt((o - ny * F.y1) / nx, F.y1); }
+      if (seg.length >= 2) el("line", { x1: seg[0][0], y1: -seg[0][1], x2: seg[1][0], y2: -seg[1][1], stroke: COLORS[i], "stroke-width": 0.45 * u, "stroke-dasharray": `${1.8 * u} ${1.2 * u}`, opacity: 0.75 }, svg);
+    }
+  }
+  if (path) {
+    const N = path.length, closes = opts.cycle;
+    const edges = []; for (let t = 0; t + 1 < N; t++) edges.push([path[t], path[t + 1]]);
+    if (closes) edges.push([path[N - 1], path[0]]);
+    for (const [a, b] of edges) {
+      const A = P(S.pts[a]), B = P(S.pts[b]), c = COLORS[S.pts[a].c - 1];
+      el("line", { x1: A[0], y1: A[1], x2: B[0], y2: B[1], stroke: c, "stroke-width": opts.w * u, "stroke-linecap": "round" }, svg);
+      if (opts.arrows) {                                    // an arrowhead at the middle of the edge
+        const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, L = Math.hypot(B[0] - A[0], B[1] - A[1]), dx = (B[0] - A[0]) / L, dy = (B[1] - A[1]) / L, s = 1.8 * u;
+        el("polygon", { points: `${mx + dx * s},${my + dy * s} ${mx - dx * s - dy * s * 0.8},${my - dy * s + dx * s * 0.8} ${mx - dx * s + dy * s * 0.8},${my - dy * s - dx * s * 0.8}`, fill: c }, svg);
+      }
+    }
+  }
+  S.pts.forEach((p, i) => {
+    const [x, y] = P(p);
+    el("circle", { cx: x, cy: y, r: 1.7 * u * opts.dot, fill: COLORS[p.c - 1], stroke: "#000", "stroke-width": 0.35 * u * opts.dot }, svg);
+  });
+}
+
+function render() {
+  const nCyc = items.filter(it => it.cycle).length;
+  const dot = (i) => `<span><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.5" fill="${COLORS[i]}" stroke="#000" stroke-width="0.8"/></svg></span>`;
+  $("legend").innerHTML = "Color order: " + [...Array(S.k)].map((_, i) => dot(i)).join(" → ") + " → " + dot(0);
+  const it = items[chosen];
+  drawSet($("canvas"), it.path, { lines: false, arrows: true, w: 0.6, dot: 0.8, labels: true, cycle: it.cycle });
+  $("solsHead").textContent = items.length === 1 ? (it.cycle ? "The only cycle" : "The only path")
+    : (nCyc ? `${nCyc} cycle${nCyc === 1 ? "" : "s"} and ${items.length - nCyc} other path${items.length - nCyc === 1 ? "" : "s"}` : `All ${items.length} paths`);
+  const grid = $("solsGrid"); grid.innerHTML = "";
+  items.forEach((x, j) => {
+    const d = document.createElement("div"); d.className = "sol" + (j === chosen ? " on" : "");
+    const svg = document.createElementNS(ns, "svg"); d.appendChild(svg);
+    drawSet(svg, x.path, { lines: false, arrows: false, w: 1.6, dot: 1.5, labels: false, cycle: x.cycle });
+    d.onclick = () => { chosen = j; render(); };
+    grid.appendChild(d);
+  });
+}
+
+// a cycle is counted once for each of its points as the start; remember which paths close
+const _spiral = spiralSolutions;
+spiralSolutions = function (T) {
+  const r = _spiral(T), N = T.pts.length;
+  r.cyc = new Set(); r.cycleCount = Math.round(r.cycles);
+  const P = T.pts.map(p => [p.x, p.y]), col = T.pts.map(p => p.c);
+  const crossesAny = (path) => {                            // does the closing edge cross another edge?
+    const A = P[path[N - 1]], B = P[path[0]];
+    for (let t = 1; t + 2 < N; t++) {
+      const C = P[path[t]], D = P[path[t + 1]];
+      const o1 = cross2(A, B, C), o2 = cross2(A, B, D), o3 = cross2(C, D, A), o4 = cross2(C, D, B);
+      if (((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0))) return true;
+    }
+    return false;
+  };
+  for (const p of r.paths) if ((col[p[N - 1]] % T.k) + 1 === col[p[0]] && !crossesAny(p)) r.cyc.add(p.join(","));
+  return r;
+};
+
+$("btnNew").onclick = generate;
+generate();
+</script>
+</body>
+</html>

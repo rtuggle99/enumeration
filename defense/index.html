@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dissertation Defense Tools</title>
+<meta name="claude:search" content="A landing page of small interactive tools that go with a dissertation defense on non-crossing structures. Each tool is a card colored by the part of the talk it belongs to; the first is a Flow puzzle.">
+<style>
+  :root{
+    --paper:#eaf4fb;
+    --ink:#16324f;
+    --rule:#a9cbe4;
+    --info:#2f6690;
+    --info-soft:#d7ebf7;
+    --ink-soft:#3d5a75;
+    --serif: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+
+    /* the defense slides' colors: the introduction, then one per claim */
+    --intro-fill:#ffffff;   --intro-edge:#16324f;   --intro-text:#16324f;
+    --c1-fill:#d6e8f5;      --c1-edge:#49a0df;      --c1-text:#1f5f99;   /* Claim 1: deciding */
+    --c2-fill:#e6dcf4;      --c2-edge:#6a4baa;      --c2-text:#6a4baa;   /* Claim 2: enumerating */
+    --c3-fill:#f4d9be;      --c3-edge:#dc7418;      --c3-text:#9a4a08;   /* Claim 3: characterizing and optimizing */
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--serif);
+    line-height:1.5;
+    padding:32px 18px 80px;
+  }
+  .page{ max-width:680px; margin:0 auto; }
+  h1{
+    font-size:1.55rem;
+    font-weight:700;
+    letter-spacing:0.01em;
+    margin:0 0 4px;
+    border-bottom:3px solid var(--ink);
+    padding-bottom:10px;
+  }
+  .subtitle{ font-size:0.92rem; color:var(--ink-soft); font-style:italic; margin:0 0 24px; }
+  ul.sites{ list-style:none; margin:0; padding:0; }
+  ul.sites li{ margin:0 0 10px; }
+  a.site{
+    display:flex; align-items:center; gap:14px;
+    background:var(--fill); color:var(--ink); text-decoration:none;
+    border:1.5px solid var(--edge); border-left-width:6px; border-radius:4px;
+    padding:14px 16px;
+  }
+  a.site::after{ content:"\203A"; margin-left:auto; padding-left:6px; font-size:1.6rem; line-height:1; color:var(--tag); }
+  a.site:focus-visible{ outline:3px solid var(--info); outline-offset:2px; }
+  @media (hover: hover){
+    a.site:hover{ filter:brightness(0.97); box-shadow:0 0 0 2px var(--edge) inset; }
+  }
+  .text{ display:flex; flex-direction:column; gap:2px; }
+  .name{ font-weight:700; font-size:1.05rem; }
+  .tag{ font-size:0.75rem; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; color:var(--tag); }
+  .intro{ --fill:var(--intro-fill); --edge:var(--intro-edge); --tag:var(--intro-text); }
+  .c1{ --fill:var(--c1-fill); --edge:var(--c1-edge); --tag:var(--c1-text); }
+  .c2{ --fill:var(--c2-fill); --edge:var(--c2-edge); --tag:var(--c2-text); }
+  .c3{ --fill:var(--c3-fill); --edge:var(--c3-edge); --tag:var(--c3-text); }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Dissertation Defense Tools</h1>
+  <p class="subtitle">This site lets you play around with the non-crossing structures I mention during my defense.</p>
+  <ul class="sites">
+    <li><a class="site intro" href="flow.html">
+      <span class="text">
+        <span class="tag">Introduction</span>
+        <span class="name">Flow</span>
+      </span>
+    </a></li>
+    <li><a class="site c1" href="hardness.html">
+      <span class="text">
+        <span class="tag">Claim 1: Deciding</span>
+        <span class="name">Non-crossing Hamiltonian Paths and Cycles</span>
+      </span>
+    </a></li>
+    <li><a class="site c2" href="enumerate.html">
+      <span class="text">
+        <span class="tag">Claim 2: Enumerating</span>
+        <span class="name">Non-crossing Hamiltonian Paths and Cycles</span>
+      </span>
+    </a></li>
+    <li><a class="site c2" href="surfaces.html">
+      <span class="text">
+        <span class="tag">Claim 2: Enumerating</span>
+        <span class="name">Triangulated Surfaces</span>
+      </span>
+    </a></li>
+    <li><a class="site c3" href="colored.html">
+      <span class="text">
+        <span class="tag">Claim 3: Characterizing</span>
+        <span class="name">Non-crossing Hamiltonian Paths and Cycles</span>
+      </span>
+    </a></li>
+    <li><a class="site c3" href="dice.html">
+      <span class="text">
+        <span class="tag">Claim 3: Optimizing</span>
+        <span class="name">Cube Paths</span>
+      </span>
+    </a></li>
+  </ul>
+</div>
+</body>
+</html>

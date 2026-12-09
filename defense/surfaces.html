@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Many Triangulated Surfaces</title>
+<meta name="claude:search" content="A small example of a construction of many triangulated surfaces on one point set: the planar shape with holes, the pillow made from two lifted copies, and the pillows on two skew lines joined by tubes.">
+<script src="tri_core.js"></script>
+<style>
+  :root{
+    --paper:#eaf4fb; --ink:#16324f; --rule:#a9cbe4; --info:#2f6690; --info-soft:#d7ebf7;
+    --good:#1f5c38; --good-soft:#dcf0e2; --ink-soft:#3d5a75;
+    --serif: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  }
+  *{box-sizing:border-box;}
+  button, svg, canvas{ user-select:none; -webkit-user-select:none; }
+  body{ margin:0; background:var(--paper); color:var(--ink); font-family:var(--serif); line-height:1.5; padding:32px 18px 80px; }
+  .page{ max-width:720px; margin:0 auto; }
+  h1{ font-size:1.55rem; font-weight:700; letter-spacing:0.01em; margin:0 0 4px; border-bottom:3px solid var(--ink); padding-bottom:10px; }
+  h2{ font-size:1.12rem; margin:26px 0 6px; }
+  .subtitle{ font-size:0.92rem; color:var(--ink-soft); font-style:italic; margin:0 0 22px; }
+  p.text{ font-size:0.92rem; margin:0 0 10px; }
+  button{ font-family:var(--serif); font-size:0.95rem; background:#f5fafd; border:1.5px solid var(--ink); border-radius:3px; padding:7px 14px; cursor:pointer; color:var(--ink); }
+  @media (hover: hover){ button:hover{ background:var(--info-soft); border-color:var(--info); } }
+  .panel{ background:#fff; border:1.5px solid var(--ink); border-radius:4px; padding:12px 14px; margin-bottom:12px; }
+  .row{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .row:last-child{ margin-bottom:0; }
+  input[type=text]{ font-family:var(--serif); font-size:1rem; padding:6px 8px; border:1.5px solid var(--ink); border-radius:3px; width:12em; color:var(--ink); background:#f5fafd; }
+  .err{ color:#a8384a; font-size:0.88rem; }
+  table.counts{ border-collapse:collapse; width:100%; font-size:0.9rem; }
+  table.counts td{ padding:4px 6px; border-bottom:1px solid #e3eef6; vertical-align:top; }
+  table.counts td:last-child{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .verdict{ font-size:0.92rem; border-radius:4px; padding:10px 12px; margin-top:10px; background:var(--info-soft); border-left:3px solid var(--info); }
+  .fig{ background:#fff; border:1.5px solid var(--ink); border-radius:4px; padding:6px; margin-bottom:8px; }
+  .fig svg, .fig canvas{ display:block; width:100%; height:auto; }
+  .fig canvas{ touch-action:none; cursor:grab; }
+  .cap{ font-size:0.82rem; color:var(--ink-soft); margin:0 0 10px; }
+  input[type=range]{ flex:1 1 200px; }
+  .head-row{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin:26px 0 8px; }
+  .head-row h2{ margin:0; }
+  button.primary{ background:var(--ink); border-color:var(--ink); color:#fff; }
+  @media (hover: hover){ button.primary:hover{ background:var(--info); border-color:var(--info); color:#fff; } }
+  .legend{ display:flex; gap:4px 14px; flex-wrap:wrap; font-size:0.82rem; color:var(--ink-soft); margin-bottom:8px; }
+  .legend i{ display:inline-block; width:12px; height:12px; border:1px solid #555; vertical-align:-1px; margin-right:4px; }
+  .home-nav{ margin-top:28px; padding-top:16px; border-top:1.5px solid var(--rule); }
+  a.home-link{ display:inline-block; font-family:var(--serif); font-size:0.98rem; background:#f5fafd; border:1.5px solid var(--ink); border-radius:3px; padding:9px 18px; color:var(--ink); text-decoration:none; }
+  @media (hover: hover){ a.home-link:hover{ background:var(--info-soft); border-color:var(--info); } }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Many Triangulated Surfaces</h1>
+  <p class="subtitle">A small example of my construction of many triangulated surfaces on one point set.</p>
+
+  <h2>The planar shape</h2>
+  <div class="fig"><svg id="shape"></svg></div>
+
+  <h2>A pillow</h2>
+  <div class="fig"><canvas id="pillow" width="1400" height="900"></canvas></div>
+  <p class="cap">Two copies of the shape, lifted apart. Drag to turn.</p>
+
+  <div class="head-row"><h2>Placing and joining the pillows</h2><button class="primary" id="btnTubes">New tubes</button></div>
+  <div class="fig"><canvas id="layout" width="1400" height="1000"></canvas></div>
+  <p class="cap">Pillows are placed along two skew lines. Each pillow on one line has a tube for each pillow on the other line. The pillows look flat, but they are just thin, so the tubes can leave without hitting them. Shown with just a few pillows; the real example has 66 per line and 4,356 tubes.</p>
+
+  <nav class="home-nav"><a class="home-link" href="index.html">&larr; Back to all sites</a></nav>
+</div>
+
+<script>
+document.addEventListener("mousedown", (e) => { if (e.detail > 1 && !e.target.closest("input")) e.preventDefault(); });
+const $ = (id) => document.getElementById(id);
+const fmt = (x) => x.toLocaleString("en-US");
+// the thesis Ch. 6 palette: blue/orange strip triangles, pale blue below the strip, pale peach above
+const COL = { E: "#a8a8ff", O: "#ffc282", lower: "#ebebfc", upper: "#fff0e0" };
+const RGB = { E: [168, 168, 255], O: [255, 194, 130], lower: [235, 235, 252], upper: [255, 240, 224] };
+const kindOf = (g) => g[0] === "E" ? "E" : g[0] === "O" ? "O" : g;
+// the left sheet is the darker one, as in the thesis figure
+const sheetRGB = (g, side) => RGB[kindOf(g)].map(v => Math.round(v * (side === -1 ? 0.9 : 1)));
+
+let S = null, above = null, order = null, shown = 0, playing = null;
+
+// the small example: s = 4 holes (s = 2 has only one counted order)
+const EX_S = 4;
+function build() {
+  S = TRI.planarShape(EX_S); above = TRI.belowRelation(S);
+  newOrder(); drawPillow(); newTubes();
+}
+
+// ---- 1 and 2: the planar shape, filled in order ----
+function newOrder() {                 // every triangle shown, no order
+  order = TRI.countedOrder(S, above); shown = order.length; drawShape();
+}
+function drawShape() {
+  const svg = $("shape"), ns = "http://www.w3.org/2000/svg"; svg.innerHTML = "";
+  const xs = S.V.map(v => v.x), ys = S.V.map(v => v.y), pad = 0.4;
+  const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+  svg.setAttribute("viewBox", `${x0} ${-y1} ${x1 - x0} ${y1 - y0}`);
+  const u = (x1 - x0) / 300;
+  const el = (n, a) => { const e = document.createElementNS(ns, n); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+  const rank = new Map(order.map((t, k) => [t, k]));
+  S.tris.forEach((t, i) => {
+    el("polygon", { points: t.v.map(j => `${S.V[j].x},${-S.V[j].y}`).join(" "), fill: COL[kindOf(t.group)],
+                    stroke: "#595959", "stroke-width": 0.6 * u, "stroke-linejoin": "round" });
+  });
+  for (const h of S.holes) el("polygon", { points: h.map(j => `${S.V[j].x},${-S.V[j].y}`).join(" "), fill: "#fff", stroke: "#16324f", "stroke-width": 0.6 * u });
+  for (const v of S.V) el("circle", { cx: v.x, cy: -v.y, r: (v.kind === "interior" ? 1.5 : 1.1) * u, fill: v.kind === "interior" ? "#16324f" : "#fff", stroke: "#16324f", "stroke-width": 0.5 * u });
+}
+
+// ---- a small 3D viewer: drag to turn, orthographic ----
+function viewer(canvas, drawFn, yaw, pitch) {
+  const st = { yaw, pitch };
+  let drag = null;
+  canvas.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, st.yaw, st.pitch]; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = "grabbing"; });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    st.yaw = drag[2] + (e.clientX - drag[0]) * 0.01;
+    st.pitch = Math.max(-1.5, Math.min(1.5, drag[3] + (e.clientY - drag[1]) * 0.01));
+    drawFn();
+  });
+  const end = () => { drag = null; canvas.style.cursor = "grab"; };
+  canvas.addEventListener("pointerup", end); canvas.addEventListener("pointercancel", end);
+  return st;
+}
+function rotator(st) {                         // (x, y, z) with y up -> [screen x, screen y, depth]
+  const cy = Math.cos(st.yaw), sy = Math.sin(st.yaw), cp = Math.cos(st.pitch), sp = Math.sin(st.pitch);
+  return ([x, y, z]) => { const x1 = cy * x + sy * z, z1 = -sy * x + cy * z; return [x1, cp * y - sp * z1, sp * y + cp * z1]; };
+}
+function fitter(canvas, pts) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+  const sc = 0.9 * Math.min(canvas.width / w, canvas.height / h), cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+  return { sc, f: (p) => [canvas.width / 2 + (p[0] - cx) * sc, canvas.height / 2 - (p[1] - cy) * sc] };
+}
+
+// ---- 3: the pillow ----
+let pillowView = null;
+function drawPillow() {
+  const cv = $("pillow"), ctx = cv.getContext("2d");
+  if (!pillowView) pillowView = viewer(cv, drawPillow, -0.5, 0.45);
+  const xs = S.V.map(v => v.x), mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...S.V.map(v => v.y)) + Math.max(...S.V.map(v => v.y))) / 2;
+  const delta = 1.5;
+  const R = rotator(pillowView);
+  const P = (v, side) => R([v.x - mx, v.y - my, side * delta * (v.kind === "interior" ? 1 : 0)]);
+  const faces = [];
+  for (const side of [1, -1]) for (const t of S.tris) {
+    const q = t.v.map(j => P(S.V[j], side));
+    // shade by the face normal (the left sheet is the darker one, as in the thesis figure)
+    const a = t.v.map(j => [S.V[j].x, S.V[j].y, side * delta * (S.V[j].kind === "interior" ? 1 : 0)]);
+    const n = [(a[1][1] - a[0][1]) * (a[2][2] - a[0][2]) - (a[1][2] - a[0][2]) * (a[2][1] - a[0][1]),
+               (a[1][2] - a[0][2]) * (a[2][0] - a[0][0]) - (a[1][0] - a[0][0]) * (a[2][2] - a[0][2]),
+               (a[1][0] - a[0][0]) * (a[2][1] - a[0][1]) - (a[1][1] - a[0][1]) * (a[2][0] - a[0][0])];
+    const nr = R(n), L = Math.hypot(...nr), lit = 0.72 + 0.28 * Math.abs(nr[2] / L);
+    const c = sheetRGB(t.group, side).map(v => Math.min(255, Math.round(v * lit)));   // side -1 is the left sheet (z = -delta h)
+    faces.push({ q, rgb: c });
+  }
+  renderZ(cv, faces);
+}
+
+// draw triangles with a depth buffer, so the nearest surface wins at every pixel
+// (sorting whole triangles by their middle fails for long thin triangles)
+function renderZ(cv, faces, extra) {
+  const ctx = cv.getContext("2d"), F = fitter(cv, [...faces.flatMap(f => f.q), ...(extra || [])]);
+  const W = cv.width, H = cv.height, img = ctx.createImageData(W, H), px = img.data;
+  const zb = new Float32Array(W * H).fill(-Infinity);
+  const proj = faces.map(f => f.q.map(p => { const [x, y] = F.f(p); return [x, y, p[2]]; }));
+  proj.forEach((t, fi) => {
+    const [[x0, y0, z0], [x1, y1, z1], [x2, y2, z2]] = t;
+    const den = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
+    if (Math.abs(den) < 1e-9) return;
+    const minX = Math.max(0, Math.floor(Math.min(x0, x1, x2))), maxX = Math.min(W - 1, Math.ceil(Math.max(x0, x1, x2)));
+    const minY = Math.max(0, Math.floor(Math.min(y0, y1, y2))), maxY = Math.min(H - 1, Math.ceil(Math.max(y0, y1, y2)));
+    const [r, g, b] = faces[fi].rgb;
+    for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+      const X = x + 0.5, Y = y + 0.5;
+      const w0 = ((y1 - y2) * (X - x2) + (x2 - x1) * (Y - y2)) / den, w1 = ((y2 - y0) * (X - x2) + (x0 - x2) * (Y - y2)) / den, w2 = 1 - w0 - w1;
+      if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
+      const z = w0 * z0 + w1 * z1 + w2 * z2, k = y * W + x;
+      if (z <= zb[k]) continue;
+      zb[k] = z; px[4 * k] = r; px[4 * k + 1] = g; px[4 * k + 2] = b; px[4 * k + 3] = 255;
+    }
+  });
+  // edges: drawn only where they are (nearly) the nearest surface
+  const zs = proj.flat().map(p => p[2]), eps = 0.01 * (Math.max(...zs) - Math.min(...zs));
+  const ink = [22, 50, 79], al = 0.55;
+  proj.forEach((t, fi) => { for (let e = 0; e < 3; e++) {
+    if (faces[fi].edges && !faces[fi].edges[e]) continue;
+    const [ax, ay, az] = t[e], [bx, by, bz] = t[(e + 1) % 3];
+    const steps = Math.ceil(Math.hypot(bx - ax, by - ay) * 1.5) + 1;
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps, X = ax + (bx - ax) * u, Y = ay + (by - ay) * u, Z = az + (bz - az) * u;
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+        const x = Math.floor(X - 0.5) + dx, y = Math.floor(Y - 0.5) + dy;
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        const k = y * W + x;
+        if (Z < zb[k] - eps) continue;
+        for (let c = 0; c < 3; c++) px[4 * k + c] = Math.round(px[4 * k + c] * (1 - al) + ink[c] * al);
+        px[4 * k + 3] = 255;
+      }
+    }
+  } });
+  ctx.putImageData(img, 0, 0);
+  return F;
+}
+
+// ---- 4: pillows on two skew lines, joined by tubes (thesis "Placing the pillows"; small scale) ----
+// A_i = (i, 0, 0), i = -1, 1; B_j = (0, Y0, j), j = -1, 1, 2 (one more on the pink line, so the A pillows'
+// right sheets carry two tubes each; the thesis uses 2r on each line). B pillows upside down (M_B(x,y,z) = (z,-y,-x)).
+// Y0 = 3, lambda = 0.11 as in the thesis figure. delta = 0.04: thicker pillows fail (at 0.06 a port stops being
+// a face of its tube's hull; at 0.08 tubes cut their own pillow), as the proof needs delta small.
+// Ports: each sheet's own counted order, one strip triangle per neighbour it faces, redrawn until slope-ordered
+// along that pillow's viewing direction; sitetest/layout_test.js found no crossings in 300 draws.
+const LAY = { r: 1, Y0: 3, lam: 0.11, delta: 0.04, sp: 1, A: [-1, 1], B: [-1, 1, 2] };
+const TUBE = [78, 188, 173];
+let layoutView = null, ports = null;
+function newTubes() { ports = TRI.randomPorts(S, above, LAY.r, null, LAY.Y0, LAY.sp, LAY.A, LAY.B); drawLayout(); }
+$("btnTubes").onclick = newTubes;
+function shadeOf(rgb, q) {                  // light by the (rotated) face normal
+  const u = [0, 1, 2].map(c => q[1][c] - q[0][c]), w = [0, 1, 2].map(c => q[2][c] - q[0][c]);
+  const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+  const lit = 0.72 + 0.28 * Math.abs(n[2]) / (Math.hypot(...n) || 1);
+  return rgb.map(v => Math.min(255, Math.round(v * lit)));
+}
+function drawLayout() {
+  const cv = $("layout");
+  if (!layoutView) layoutView = viewer(cv, drawLayout, 0.55, 0.32);
+  const R = rotator(layoutView);
+  const L = TRI.layout(S, ports, LAY);
+  const faces = L.faces.map(f => {
+    const q = f.q.map(R);
+    if (f.kind === "tube") return { q, rgb: shadeOf(TUBE, q), edges: [false, false, false] };
+    const base = sheetRGB(f.group, f.side);
+    return { q, rgb: shadeOf(base, q) };
+  });
+  // the two placement lines (thin rods), drawn past the end pillows
+  const rod = 0.018, ext = (L) => [Math.min(...L) - 0.8, Math.max(...L) + 0.8];
+  const rodFaces = (p0, p1, rgb) => {
+    const d = p1.map((x, c) => x - p0[c]), Ln = Math.hypot(...d), u = d.map(x => x / Ln);
+    const a = Math.abs(u[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    let e1 = [u[1] * a[2] - u[2] * a[1], u[2] * a[0] - u[0] * a[2], u[0] * a[1] - u[1] * a[0]];
+    const n1 = Math.hypot(...e1); e1 = e1.map(x => x / n1);
+    const e2 = [u[1] * e1[2] - u[2] * e1[1], u[2] * e1[0] - u[0] * e1[2], u[0] * e1[1] - u[1] * e1[0]];
+    const ring = (p) => [0, 1, 2].map(k => { const t = 2 * Math.PI * k / 3; return p.map((x, c) => x + rod * (Math.cos(t) * e1[c] + Math.sin(t) * e2[c])); });
+    const P = ring(p0), Q = ring(p1);
+    for (let k = 0; k < 3; k++) {
+      const q1 = [R(P[k]), R(P[(k + 1) % 3]), R(Q[(k + 1) % 3])], q2 = [R(P[k]), R(Q[(k + 1) % 3]), R(Q[k])];
+      faces.push({ q: q1, rgb, edges: [false, false, false] }, { q: q2, rgb, edges: [false, false, false] });
+    }
+  };
+  rodFaces([ext(LAY.A)[0], 0, 0], [ext(LAY.A)[1], 0, 0], [0, 102, 0]);                       // line A (green)
+  rodFaces([0, LAY.Y0, ext(LAY.B)[0]], [0, LAY.Y0, ext(LAY.B)[1]], [198, 74, 134]);          // line B (magenta)
+  renderZ(cv, faces);
+}
+
+build();
+</script>
+</body>
+</html>
